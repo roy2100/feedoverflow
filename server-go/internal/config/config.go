@@ -11,7 +11,7 @@ import (
 )
 
 type Config struct {
-	Port           int    // public listener (all interfaces)
+	Port           int    // public listener (loopback; proxied via rathole)
 	LocalAPIPort   int    // loopback-only no-auth listener
 	DBPath         string // SQLite path
 	AuthUser       string // empty => auth disabled

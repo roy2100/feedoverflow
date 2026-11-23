@@ -96,7 +96,7 @@ func main() {
 		runner.Start(context.Background())
 	}
 
-	publicAddr := ":" + strconv.Itoa(cfg.Port)
+	publicAddr := "127.0.0.1:" + strconv.Itoa(cfg.Port)
 	authState := "disabled"
 	if cfg.AuthUser != "" && cfg.AuthPass != "" {
 		authState = "enabled"
