@@ -83,6 +83,12 @@ func persistRows(p preparer, feedID, feedName, feedURL string, items []feed.Item
 	}
 	defer stmt.Close()
 	for i, it := range items {
+		// An empty item (no title, body, summary or link) has nothing to read.
+		// RSSHub's jin10 route emits these for image-only or locked flashes; storing
+		// them under the "Untitled" fallback below left blank rows in the list.
+		if it.Title == "" && it.Content == "" && it.Summary == "" && it.Link == "" {
+			continue
+		}
 		// enrich's id fallback: makeId(link, title, pubDate || isoDate || String(i)).
 		pubForID := it.PubDate
 		if pubForID == "" {
