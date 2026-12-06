@@ -1,7 +1,7 @@
 services:
   rsshub:
     build: .
-    image: feedoverflow-rsshub:v2026.11.21-8713.53e83fa
+    image: feedoverflow-rsshub:v2026.12.6-8822.ge673648
     container_name: rsshub
     # Upstream npm start replaces NODE_OPTIONS, discarding the heap cap below.
     command: ["node", "--max-http-header-size=32768", "dist/index.mjs"]

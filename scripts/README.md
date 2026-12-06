@@ -27,19 +27,15 @@ Build and start from the repository root:
 docker compose -f scripts/rsshub/compose.yml up -d --build
 ```
 
-`rsshub/Dockerfile` pins official release `v2026.11.21-8713.53e83fa` by digest.
-`patch-routes.mjs` adds a rendered-category fallback for Jiemian's intermittent load-more
-404s and preserves the original xyzfm episode links (`?utm_source=rss`) when using the
-Xiaoyuzhou routes. The latter keeps article IDs, stars, and playback progress continuous.
-Xiaoyuzhou's page provides only the latest 15 episodes; older stored articles remain intact.
-The container runs Node directly because upstream `npm start` overwrites `NODE_OPTIONS`
-and discards the configured 256 MiB heap cap.
+`rsshub/Dockerfile` pins official release `v2026.12.6-8822.ge673648` by digest, with no
+route patches. The container runs Node directly because upstream `npm start` overwrites
+`NODE_OPTIONS` and discards the configured 256 MiB heap cap.
 
-For an upgrade, pull the new official image, update the Dockerfile digest and compose image
-tag, review the exact-match route patches, then rebuild and probe all subscribed routes.
-A source mismatch fails the build instead of silently dropping a fix. `compose pull` alone
-cannot update this locally built image. Remove a patch once the upstream route fixes the
-same issue, retaining the podcast URL identity guarantee.
+Upstream Xiaoyuzhou links carry no `?utm_source=rss`, and article IDs hash the full link. The
+two podcast subscriptions were therefore deleted and re-added under the unpatched image, which
+gives them new feed IDs and article IDs; only the five episodes still in the feed had their
+playback positions restored. Jiemian's category load-more API may return intermittent 404s
+without the removed fallback.
 
 See `docs/plan-rsshub-upgrade-fetch-repair.md` for validation, remaining risks, and rollback.
 
