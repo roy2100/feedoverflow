@@ -36,11 +36,13 @@ func dbSizeBytes(conn *sql.DB) (int64, error) {
 }
 
 // CleanupOrphans deletes non-starred rows whose feed no longer exists. Starred
-// rows are kept on purpose (a starred article survives feed removal). Returns rows
-// deleted. Port of cleanupOrphans.
+// rows are kept on purpose (a starred article survives feed removal). Legacy rows
+// may hold is_starred = NULL, which readers treat as unstarred, so COALESCE here
+// keeps `= 0` from silently skipping them. Returns rows deleted. Port of
+// cleanupOrphans.
 func CleanupOrphans(w *sql.DB, log *slog.Logger) (int64, error) {
 	res, err := w.Exec(
-		`DELETE FROM article_states WHERE is_starred = 0 AND feed_id NOT IN (SELECT id FROM feeds)`)
+		`DELETE FROM article_states WHERE COALESCE(is_starred, 0) = 0 AND feed_id NOT IN (SELECT id FROM feeds)`)
 	if err != nil {
 		return 0, err
 	}
@@ -90,7 +92,7 @@ func EnforceSizeCap(handle *db.DB, capBytes int64, log *slog.Logger) (int64, err
 
 	rows, err := handle.Reader().Query(
 		`SELECT article_id, pub_date, updated_at, LENGTH(content) + LENGTH(summary) AS bytes
-		 FROM article_states WHERE is_starred = 0`)
+		 FROM article_states WHERE COALESCE(is_starred, 0) = 0`)
 	if err != nil {
 		return 0, err
 	}

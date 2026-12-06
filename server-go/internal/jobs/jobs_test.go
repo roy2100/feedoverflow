@@ -190,3 +190,59 @@ func TestResourceSampleLogged(t *testing.T) {
 		t.Errorf("no resource sample logged: %q", buf.String())
 	}
 }
+
+// Legacy rows migrated from the Node version can carry is_starred = NULL. Reads
+// already treat NULL as unstarred; the purge paths must too, or those rows are
+// never removed.
+func seedLegacyNullStar(t *testing.T, w *sql.DB, id, feedID, pubDate, content string) {
+	t.Helper()
+	_, err := w.Exec(
+		`INSERT INTO article_states (article_id, feed_id, feed_name, title, link, pub_date, content, summary, is_starred, updated_at)
+		 VALUES (?, ?, 'F', 'T', ?, ?, ?, '', NULL, datetime('now'))`,
+		id, feedID, "https://x/"+id, pubDate, content)
+	if err != nil {
+		t.Fatalf("seed legacy %s: %v", id, err)
+	}
+}
+
+func TestCleanupOrphansPurgesLegacyNullStarred(t *testing.T) {
+	handle := newTestDB(t)
+	w := handle.Writer()
+	seedFeed(t, w, "live")
+	seedLegacyNullStar(t, w, "legacyOrphan", "gone", "Fri, 05 Jun 2026 00:00:00 GMT", "x")
+	seedLegacyNullStar(t, w, "legacyLive", "live", "Fri, 05 Jun 2026 00:00:00 GMT", "x")
+
+	n, err := jobs.CleanupOrphans(w, quietLog())
+	if err != nil {
+		t.Fatalf("CleanupOrphans: %v", err)
+	}
+	if n != 1 {
+		t.Errorf("deleted %d, want 1", n)
+	}
+	if count(t, handle.Reader(), "article_id='legacyOrphan'") != 0 {
+		t.Error("NULL-starred orphan not deleted")
+	}
+	if count(t, handle.Reader(), "article_id='legacyLive'") != 1 {
+		t.Error("NULL-starred live-feed article wrongly deleted")
+	}
+}
+
+func TestEnforceSizeCapEvictsLegacyNullStarred(t *testing.T) {
+	handle := newTestDB(t)
+	w := handle.Writer()
+	big := strings.Repeat("x", 8*1024)
+	for i := 0; i < 150; i++ {
+		pub := fmt.Sprintf("%02d Jun 2026 00:00:00 GMT", (i%28)+1)
+		seedArticle(t, w, fmt.Sprintf("n%03d", i), "live", pub, big, 0)
+	}
+	// Oldest row of all, but NULL-starred: must be an eviction candidate.
+	seedLegacyNullStar(t, w, "legacy", "live", "01 Jan 2020 00:00:00 GMT", big)
+
+	cap := dbSize(t, w) * 6 / 10
+	if _, err := jobs.EnforceSizeCap(handle, cap, quietLog()); err != nil {
+		t.Fatalf("EnforceSizeCap: %v", err)
+	}
+	if count(t, handle.Reader(), "article_id='legacy'") != 0 {
+		t.Error("NULL-starred row survived size-cap eviction")
+	}
+}

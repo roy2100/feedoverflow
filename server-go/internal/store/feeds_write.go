@@ -180,7 +180,7 @@ func DeleteFeed(w *sql.DB, id string) (int64, error) {
 		return 0, tx.Commit()
 	}
 	if _, err := tx.Exec(
-		`DELETE FROM article_states WHERE feed_id = ? AND is_starred = 0`, id); err != nil {
+		`DELETE FROM article_states WHERE feed_id = ? AND COALESCE(is_starred, 0) = 0`, id); err != nil {
 		return 0, err
 	}
 	if err := tx.Commit(); err != nil {

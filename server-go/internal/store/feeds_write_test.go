@@ -232,3 +232,22 @@ func TestAdoptStarredOrphans(t *testing.T) {
 		t.Fatalf("non-starred row wrongly adopted: %q", nonstarFeed)
 	}
 }
+
+func TestDeleteFeedPurgesLegacyNullStarred(t *testing.T) {
+	h := newTestDB(t)
+	w := h.Writer()
+	insertFeed(t, w, "f1", "Feed", "http://f1", nil)
+	// Legacy row with is_starred = NULL: unstarred for every reader, so it must go.
+	if _, err := w.Exec(`INSERT INTO article_states (article_id, feed_id, feed_name, feed_url, title, link, is_starred, updated_at)
+		VALUES ('legacy', 'f1', 'Feed', 'http://f1', 'T', 'l1', NULL, datetime('now'))`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.DeleteFeed(w, "f1"); err != nil {
+		t.Fatal(err)
+	}
+	var n int
+	h.Reader().QueryRow(`SELECT COUNT(*) FROM article_states WHERE article_id = 'legacy'`).Scan(&n)
+	if n != 0 {
+		t.Fatal("NULL-starred article not purged with its feed")
+	}
+}
