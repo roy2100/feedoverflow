@@ -176,6 +176,9 @@ func (r *Runner) pollAllFeeds(ctx context.Context) {
 		if ctx.Err() != nil {
 			break
 		}
+		if f.Archived {
+			continue
+		}
 		f := f
 		wg.Add(1)
 		go func() {

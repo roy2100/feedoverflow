@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, lazy, Suspense, type ReactNode } from 'react';
 
 import { AudioContext } from './AudioContext';
+import ArchivedBanner from './components/ArchivedBanner';
 import ArticleList from './components/ArticleList';
 import ArticleReader from './components/ArticleReader';
 import FeedSidebar from './components/FeedSidebar';
@@ -534,7 +535,15 @@ export default function App() {
             onSetListMode={setListMode}
             searchTab={searchTabOf(selectedView)}
             onSetSearchTab={setSearchTab}
-            topSlot={selectedView.type === 'trend' ? <TrendChart /> : undefined}
+            topSlot={
+              selectedView.type === 'trend' ? (
+                <TrendChart />
+              ) : selectedView.type === 'feed' && selectedView.feed?.archived ? (
+                <ArchivedBanner
+                  onUnarchive={() => updateFeed(selectedView.feed!.id, { archived: false })}
+                />
+              ) : undefined
+            }
             emptyText={emptyTextOf(selectedView)}
           />
         )}

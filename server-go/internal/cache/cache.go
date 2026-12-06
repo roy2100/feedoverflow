@@ -155,6 +155,9 @@ func (c *Cache) doRefresh(ctx context.Context, f model.Feed) (Result, error) {
 //   - never fetched, no rows yet (brand-new feed): await so first load has content
 //   - never fetched but rows exist: treat as stale, refresh in the background
 func (c *Cache) EnsureFresh(ctx context.Context, f model.Feed) error {
+	if f.Archived {
+		return nil
+	}
 	var last int64
 	if f.LastFetchedAt != nil {
 		last = *f.LastFetchedAt
@@ -212,6 +215,9 @@ func (c *Cache) StartCacheWarming() error {
 	var uncached []model.Feed
 	now := c.now()
 	for _, f := range feeds {
+		if f.Archived {
+			continue
+		}
 		if f.LastFetchedAt != nil && now-*f.LastFetchedAt >= CacheTTL.Milliseconds() {
 			c.backgroundRefresh(f) // stale: refresh in the background
 		} else if f.LastFetchedAt == nil {

@@ -70,6 +70,21 @@ func NewServer(port int) *mcp.Server {
 		return textResult(res)
 	})
 
+	type archiveFeedInput struct {
+		ID       string `json:"id" jsonschema:"Feed ID from list_feeds"`
+		Archived bool   `json:"archived" jsonschema:"true to archive (stop updating while keeping history), false to unarchive"`
+	}
+	mcp.AddTool(server, &mcp.Tool{
+		Name:        "archive_feed",
+		Description: "Archive or unarchive a feed. Archived feeds stop polling/updating while keeping all stored articles readable and searchable.",
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in archiveFeedInput) (*mcp.CallToolResult, any, error) {
+		res, err := c.patch(ctx, "/api/feeds/"+url.PathEscape(in.ID), map[string]any{"archived": in.Archived})
+		if err != nil {
+			return nil, nil, err
+		}
+		return textResult(res)
+	})
+
 	type feedIDInput struct {
 		ID string `json:"id" jsonschema:"Feed ID from list_feeds"`
 	}

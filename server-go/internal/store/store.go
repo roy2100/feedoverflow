@@ -59,7 +59,7 @@ func scanArticleRow(rows *sql.Rows, r *articles.Row, extra ...any) error {
 // reading article bodies; zero is the sentinel for an unknown publication date.
 func ListFeeds(db *sql.DB) ([]model.Feed, error) {
 	rows, err := db.Query(
-		`SELECT id, name, url, last_fetched_at, COALESCE(push_enabled, 0),
+		`SELECT id, name, url, last_fetched_at, COALESCE(push_enabled, 0), COALESCE(archived, 0),
 		 (SELECT NULLIF(MAX(pub_ts), 0) FROM article_states WHERE feed_id = feeds.id)
 		 FROM feeds ORDER BY rowid`)
 	if err != nil {
@@ -69,7 +69,7 @@ func ListFeeds(db *sql.DB) ([]model.Feed, error) {
 	feeds := []model.Feed{}
 	for rows.Next() {
 		var f model.Feed
-		if err := rows.Scan(&f.ID, &f.Name, &f.URL, &f.LastFetchedAt, &f.PushEnabled, &f.LatestArticleAt); err != nil {
+		if err := rows.Scan(&f.ID, &f.Name, &f.URL, &f.LastFetchedAt, &f.PushEnabled, &f.Archived, &f.LatestArticleAt); err != nil {
 			return nil, err
 		}
 		feeds = append(feeds, f)
@@ -77,9 +77,28 @@ func ListFeeds(db *sql.DB) ([]model.Feed, error) {
 	return feeds, rows.Err()
 }
 
-// FeedIDs returns feed ids in rowid order (for the digest per-feed fan-out).
+// FeedIDs returns feed ids in rowid order.
 func FeedIDs(db *sql.DB) ([]string, error) {
 	rows, err := db.Query(`SELECT id FROM feeds ORDER BY rowid`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}
+
+// ActiveFeedIDs returns non-archived feed ids in rowid order (for the digest
+// per-feed fan-out so archived feeds don't dilute active feeds' quota).
+func ActiveFeedIDs(db *sql.DB) ([]string, error) {
+	rows, err := db.Query(`SELECT id FROM feeds WHERE COALESCE(archived, 0) = 0 ORDER BY rowid`)
 	if err != nil {
 		return nil, err
 	}

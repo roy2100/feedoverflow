@@ -14,6 +14,8 @@ import {
   Search,
   Filter,
   X,
+  ChevronRight,
+  ChevronDown,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 
@@ -133,6 +135,18 @@ export default function FeedSidebar({
   const hlType = scoped ? scoped.kind : selectedView.type;
   const hlFeedId = scoped?.kind === 'feed' ? scoped.feedId : selectedView.feed?.id;
   const hlCollectionId = scoped ? undefined : selectedView.collection?.id;
+
+  const activeFeeds = feeds.filter((f) => !f.archived);
+  const archivedFeeds = feeds.filter((f) => f.archived);
+  const [archivedOpen, setArchivedOpen] = useState(false);
+
+  // Auto-expand the archived section whenever an archived feed is selected so
+  // the highlighted row stays visible in the nav.
+  useEffect(() => {
+    if (hlType === 'feed' && hlFeedId && archivedFeeds.some((f) => f.id === hlFeedId)) {
+      setArchivedOpen(true);
+    }
+  }, [hlType, hlFeedId, archivedFeeds]);
 
   return (
     <aside
@@ -351,8 +365,8 @@ export default function FeedSidebar({
         ))}
 
         {/* Feed list */}
-        {feeds.length > 0 && <SectionLabel style={{ marginTop: 8 }}>订阅源</SectionLabel>}
-        {feeds.map((feed) => {
+        {activeFeeds.length > 0 && <SectionLabel style={{ marginTop: 8 }}>订阅源</SectionLabel>}
+        {activeFeeds.map((feed) => {
           const isSelected = hlType === 'feed' && hlFeedId === feed.id;
           return (
             <NavItem
@@ -365,6 +379,51 @@ export default function FeedSidebar({
             />
           );
         })}
+
+        {/* Archived feeds — collapsed by default to keep the daily reading list quiet. */}
+        {archivedFeeds.length > 0 && (
+          <>
+            <button
+              type="button"
+              onClick={() => setArchivedOpen((v) => !v)}
+              aria-expanded={archivedOpen}
+              style={{
+                width: '100%',
+                display: 'flex',
+                alignItems: 'center',
+                gap: 4,
+                marginTop: 10,
+                padding: '2px 12px 6px',
+                fontSize: 'var(--text-xs)',
+                fontWeight: 'var(--weight-semibold)',
+                letterSpacing: '0.1em',
+                color: 'var(--text-tertiary)',
+                background: 'none',
+                border: 'none',
+                cursor: 'pointer',
+                textAlign: 'left',
+              }}
+            >
+              {archivedOpen ? <ChevronDown size={11} /> : <ChevronRight size={11} />}
+              <span>已归档 ({archivedFeeds.length})</span>
+            </button>
+            {archivedOpen &&
+              archivedFeeds.map((feed) => {
+                const isSelected = hlType === 'feed' && hlFeedId === feed.id;
+                return (
+                  <NavItem
+                    key={feed.id}
+                    isMobile={isMobile}
+                    label={feed.name}
+                    icon={<FeedIcon url={feed.url} />}
+                    selected={isSelected}
+                    muted
+                    onClick={() => onSelectView({ type: 'feed', feed })}
+                  />
+                );
+              })}
+          </>
+        )}
       </nav>
 
       {/* Footer — desktop only */}
@@ -459,11 +518,21 @@ interface NavItemProps {
   iconColor?: string;
   count?: number;
   selected: boolean;
+  muted?: boolean;
   onClick: () => void;
   isMobile?: boolean;
 }
 
-function NavItem({ label, icon, iconColor, count, selected, onClick, isMobile }: NavItemProps) {
+function NavItem({
+  label,
+  icon,
+  iconColor,
+  count,
+  selected,
+  muted,
+  onClick,
+  isMobile,
+}: NavItemProps) {
   // Desktop only: with three panes on screen the highlight says which view the list and
   // reader panes are showing. Mobile is one pane at a time, so on the way back there is
   // nothing left for it to point at — it just marks the row you came from, which you
@@ -479,7 +548,12 @@ function NavItem({ label, icon, iconColor, count, selected, onClick, isMobile }:
         padding: isMobile ? '11px 16px' : '6px 12px',
         gap: isMobile ? 12 : 8,
         background: hl ? 'var(--bg-selected)' : 'transparent',
-        color: hl ? 'var(--text-primary)' : 'var(--text-secondary)',
+        color: hl
+          ? 'var(--text-primary)'
+          : muted
+            ? 'var(--text-tertiary)'
+            : 'var(--text-secondary)',
+        opacity: muted && !hl ? 0.8 : 1,
         fontSize: isMobile ? 'var(--text-xl)' : 'var(--text-md)',
         fontWeight: hl ? 'var(--weight-medium)' : 'var(--weight-regular)',
         textAlign: 'left',

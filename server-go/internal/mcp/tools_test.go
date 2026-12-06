@@ -113,6 +113,19 @@ func TestRenameFeedEscapesID(t *testing.T) {
 	}
 }
 
+func TestArchiveFeed(t *testing.T) {
+	session, got := testServerAndAPI(t, jsonOK(`{"ok":true}`))
+	callTool(t, session, "archive_feed", map[string]any{"id": "1", "archived": true})
+	if len(*got) != 1 || (*got)[0].method != "PATCH" || (*got)[0].path != "/api/feeds/1" {
+		t.Fatalf("want PATCH /api/feeds/1, got %#v", *got)
+	}
+	var body map[string]any
+	json.Unmarshal([]byte((*got)[0].body), &body)
+	if body["archived"] != true {
+		t.Errorf("want archived=true forwarded, got %#v", body)
+	}
+}
+
 func TestDeleteFeed(t *testing.T) {
 	session, got := testServerAndAPI(t, jsonOK(`{"ok":true}`))
 	callTool(t, session, "delete_feed", map[string]any{"id": "1"})

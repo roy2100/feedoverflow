@@ -10,6 +10,8 @@ import {
   BellOff,
   Plus,
   Download,
+  Archive,
+  ArchiveRestore,
 } from 'lucide-react';
 import { useState, useEffect, useRef, type CSSProperties } from 'react';
 
@@ -156,6 +158,9 @@ export default function FeedsPanel({ feeds, onDelete, onUpdate, onAdd }: FeedsPa
     }
   };
 
+  const activeFeeds = feeds.filter((f) => !f.archived);
+  const archivedFeeds = feeds.filter((f) => f.archived);
+
   return (
     <>
       {/* This device's push registration */}
@@ -181,7 +186,7 @@ export default function FeedsPanel({ feeds, onDelete, onUpdate, onAdd }: FeedsPa
           {deviceLabel(
             device,
             devices,
-            feeds.some((f) => f.push_enabled),
+            activeFeeds.some((f) => f.push_enabled),
           )}
         </span>
         {(device === 'on' || device === 'off') && (
@@ -232,17 +237,47 @@ export default function FeedsPanel({ feeds, onDelete, onUpdate, onAdd }: FeedsPa
             暂无订阅源
           </p>
         ) : (
-          feeds.map((feed) => (
-            <FeedRow
-              key={feed.id}
-              feed={feed}
-              onDelete={onDelete}
-              onUpdate={onUpdate}
-              onTogglePush={handleTogglePush}
-              pushBusy={pushBusy === feed.id}
-              pushError={pushError?.feedId === feed.id ? pushError.message : null}
-            />
-          ))
+          <>
+            {activeFeeds.map((feed) => (
+              <FeedRow
+                key={feed.id}
+                feed={feed}
+                onDelete={onDelete}
+                onUpdate={onUpdate}
+                onTogglePush={handleTogglePush}
+                pushBusy={pushBusy === feed.id}
+                pushError={pushError?.feedId === feed.id ? pushError.message : null}
+              />
+            ))}
+            {archivedFeeds.length > 0 && (
+              <>
+                <div
+                  style={{
+                    marginTop: activeFeeds.length > 0 ? 10 : 0,
+                    padding: '8px 20px 4px',
+                    borderTop: activeFeeds.length > 0 ? '1px solid var(--border-light)' : 'none',
+                    fontSize: 'var(--text-xs)',
+                    fontWeight: 'var(--weight-semibold)',
+                    letterSpacing: '0.08em',
+                    color: 'var(--text-tertiary)',
+                  }}
+                >
+                  已归档 ({archivedFeeds.length})
+                </div>
+                {archivedFeeds.map((feed) => (
+                  <FeedRow
+                    key={feed.id}
+                    feed={feed}
+                    onDelete={onDelete}
+                    onUpdate={onUpdate}
+                    onTogglePush={handleTogglePush}
+                    pushBusy={pushBusy === feed.id}
+                    pushError={pushError?.feedId === feed.id ? pushError.message : null}
+                  />
+                ))}
+              </>
+            )}
+          </>
         )}
       </div>
 
@@ -276,11 +311,11 @@ export default function FeedsPanel({ feeds, onDelete, onUpdate, onAdd }: FeedsPa
         >
           <Plus size={13} /> 添加订阅源
         </button>
-        {feeds.length > 0 && (
+        {activeFeeds.length > 0 && (
           <button
             onClick={handleExport}
             disabled={exporting}
-            title="下载当前订阅列表的 OPML 文件"
+            title="下载当前活跃订阅列表的 OPML 文件"
             style={{
               display: 'flex',
               alignItems: 'center',
@@ -378,6 +413,7 @@ function FeedRow({ feed, onDelete, onUpdate, onTogglePush, pushBusy, pushError }
   const [url, setUrl] = useState(feed.url);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
+  const [archiving, setArchiving] = useState(false);
   const [copied, setCopied] = useState(false);
   // Deleting a feed also purges its non-starred articles, so it is two-step:
   // the first click arms, the second commits. 删除 sits next to 编辑, so a
@@ -440,10 +476,10 @@ function FeedRow({ feed, onDelete, onUpdate, onTogglePush, pushBusy, pushError }
   const handleSave = async () => {
     const nextName = name.trim();
     const nextURL = url.trim();
-    if (!nextName || !nextURL) return;
+    if (!nextName || (!feed.archived && !nextURL)) return;
     const patch: FeedPatch = {};
     if (nextName !== feed.name) patch.name = nextName;
-    if (nextURL !== feed.url) patch.url = nextURL;
+    if (!feed.archived && nextURL !== feed.url) patch.url = nextURL;
     if (Object.keys(patch).length === 0) {
       setEditing(false);
       return;
@@ -550,11 +586,14 @@ function FeedRow({ feed, onDelete, onUpdate, onTogglePush, pushBusy, pushError }
           </button>
         </div>
         {/* Editing the address is how a dead source is replaced without losing
-            its articles — the feed keeps its id, so its history stays under it. */}
+            its articles — the feed keeps its id, so its history stays under it.
+            Archived feeds lock the address until unarchived. */}
         <input
           value={url}
           onChange={(e) => setUrl(e.target.value)}
           onKeyDown={handleKeyDown}
+          disabled={!!feed.archived}
+          title={feed.archived ? '已归档的订阅源不能修改地址，请先取消归档' : undefined}
           placeholder="订阅地址"
           spellCheck={false}
           autoCapitalize="off"
@@ -563,7 +602,9 @@ function FeedRow({ feed, onDelete, onUpdate, onTogglePush, pushBusy, pushError }
             ...inputStyle,
             marginLeft: 24,
             fontSize: 'var(--text-sm)',
-            color: 'var(--text-secondary)',
+            color: feed.archived ? 'var(--text-tertiary)' : 'var(--text-secondary)',
+            borderColor: feed.archived ? 'var(--border)' : 'var(--accent)',
+            opacity: feed.archived ? 0.7 : 1,
           }}
         />
         {error && (
@@ -583,6 +624,17 @@ function FeedRow({ feed, onDelete, onUpdate, onTogglePush, pushBusy, pushError }
   }
 
   const pushOn = feed.push_enabled === true;
+  const archived = feed.archived === true;
+
+  const handleToggleArchive = async () => {
+    if (archiving) return;
+    setArchiving(true);
+    try {
+      await onUpdate(feed.id, { archived: !archived });
+    } finally {
+      setArchiving(false);
+    }
+  };
 
   return (
     <div
@@ -595,7 +647,14 @@ function FeedRow({ feed, onDelete, onUpdate, onTogglePush, pushBusy, pushError }
         gap: 8,
       }}
     >
-      <span style={{ display: 'flex', alignItems: 'center', flexShrink: 0 }}>
+      <span
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          flexShrink: 0,
+          opacity: archived ? 0.6 : 1,
+        }}
+      >
         <FeedIcon url={feed.url} />
       </span>
       <span style={{ flex: 1, minWidth: 0 }}>
@@ -603,7 +662,7 @@ function FeedRow({ feed, onDelete, onUpdate, onTogglePush, pushBusy, pushError }
           style={{
             display: 'block',
             fontSize: 'var(--text-md)',
-            color: 'var(--text-primary)',
+            color: archived ? 'var(--text-secondary)' : 'var(--text-primary)',
             overflow: 'hidden',
             textOverflow: 'ellipsis',
             whiteSpace: 'nowrap',
@@ -634,22 +693,34 @@ function FeedRow({ feed, onDelete, onUpdate, onTogglePush, pushBusy, pushError }
           ) : (
             '暂无文章时间'
           )}
+          {archived && ' · 已归档'}
         </span>
       </span>
-      <ActionBtn
-        onClick={() => {
-          if (!pushBusy) void onTogglePush(feed, !pushOn);
-        }}
-        title={pushOn ? '关闭更新推送' : '开启更新推送'}
-        color={pushOn ? 'var(--accent)' : 'var(--text-tertiary)'}
-        hoverColor="var(--accent)"
-        isMobile={isMobile}
-      >
-        {pushOn ? <Bell size={11} /> : <BellOff size={11} />}
-      </ActionBtn>
-      {/* Gap, not just spacing: the bell is a state toggle, the three that follow
+      {!archived && (
+        <ActionBtn
+          onClick={() => {
+            if (!pushBusy) void onTogglePush(feed, !pushOn);
+          }}
+          title={pushOn ? '关闭更新推送' : '开启更新推送'}
+          color={pushOn ? 'var(--accent)' : 'var(--text-tertiary)'}
+          hoverColor="var(--accent)"
+          isMobile={isMobile}
+        >
+          {pushOn ? <Bell size={11} /> : <BellOff size={11} />}
+        </ActionBtn>
+      )}
+      {/* Gap, not just spacing: the bell is a state toggle, the buttons that follow
           are actions. Crowding them into one strip read as a single group. */}
-      <div style={{ display: 'flex', gap: 4, flexShrink: 0, marginLeft: 6 }}>
+      <div style={{ display: 'flex', gap: 4, flexShrink: 0, marginLeft: archived ? 0 : 6 }}>
+        <ActionBtn
+          onClick={handleToggleArchive}
+          title={archived ? '取消归档' : '归档（停止更新，保留历史）'}
+          color={archived ? 'var(--accent)' : 'var(--text-tertiary)'}
+          hoverColor="var(--accent)"
+          isMobile={isMobile}
+        >
+          {archived ? <ArchiveRestore size={11} /> : <Archive size={11} />}
+        </ActionBtn>
         <ActionBtn
           onClick={handleCopy}
           title={copied ? '已复制' : '复制链接'}

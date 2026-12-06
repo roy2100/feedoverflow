@@ -247,7 +247,7 @@ func (s *Server) getToday(w http.ResponseWriter, r *http.Request) {
 // keeps the RSS summary on each row (see wantSummary).
 func (s *Server) listArticles(mode string, since int64, withSummary bool) ([]model.Article, error) {
 	rdb := s.DB.Reader()
-	feedIDs, err := store.FeedIDs(rdb)
+	feedIDs, err := store.ActiveFeedIDs(rdb)
 	if err != nil {
 		return nil, err
 	}

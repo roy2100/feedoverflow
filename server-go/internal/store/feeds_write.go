@@ -13,8 +13,8 @@ func GetFeed(r *sql.DB, id string) (model.Feed, bool, error) {
 	var f model.Feed
 	var last sql.NullInt64
 	err := r.QueryRow(
-		`SELECT id, name, url, last_fetched_at, COALESCE(push_enabled, 0) FROM feeds WHERE id = ?`, id).
-		Scan(&f.ID, &f.Name, &f.URL, &last, &f.PushEnabled)
+		`SELECT id, name, url, last_fetched_at, COALESCE(push_enabled, 0), COALESCE(archived, 0) FROM feeds WHERE id = ?`, id).
+		Scan(&f.ID, &f.Name, &f.URL, &last, &f.PushEnabled, &f.Archived)
 	if err == sql.ErrNoRows {
 		return model.Feed{}, false, nil
 	}
@@ -26,6 +26,20 @@ func GetFeed(r *sql.DB, id string) (model.Feed, bool, error) {
 		f.LastFetchedAt = &v
 	}
 	return f, true, nil
+}
+
+// FeedURLStatus checks whether url is already registered, and if so whether
+// that feed is archived. Used by POST /api/feeds to give a clearer 409 message
+// when the user tries to re-add an archived feed.
+func FeedURLStatus(r *sql.DB, url string) (exists bool, archived bool, err error) {
+	err = r.QueryRow(`SELECT COALESCE(archived, 0) FROM feeds WHERE url = ? LIMIT 1`, url).Scan(&archived)
+	if err == sql.ErrNoRows {
+		return false, false, nil
+	}
+	if err != nil {
+		return false, false, err
+	}
+	return true, archived, nil
 }
 
 // FeedURLExists reports whether a feed with this URL is already registered — the
@@ -156,6 +170,24 @@ func UpdateFeedURL(w *sql.DB, id, url string) (int64, error) {
 		return 0, err
 	}
 	return changes, nil
+}
+
+// SetFeedArchived toggles a feed's archived flag. Archiving also clears
+// push_enabled so an archived feed never displays an active bell or triggers
+// device-subscription warnings. Unarchiving leaves push_enabled off. Returns
+// the affected row count (0 = not found).
+func SetFeedArchived(w *sql.DB, id string, archived bool) (int64, error) {
+	var res sql.Result
+	var err error
+	if archived {
+		res, err = w.Exec(`UPDATE feeds SET archived = 1, push_enabled = 0 WHERE id = ?`, id)
+	} else {
+		res, err = w.Exec(`UPDATE feeds SET archived = 0 WHERE id = ?`, id)
+	}
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
 }
 
 // DeleteFeed removes a feed and purges its non-starred articles in one

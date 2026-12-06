@@ -246,3 +246,59 @@ func TestEnforceSizeCapEvictsLegacyNullStarred(t *testing.T) {
 		t.Error("NULL-starred row survived size-cap eviction")
 	}
 }
+
+func TestPollAllFeedsSkipsArchived(t *testing.T) {
+	handle := newTestDB(t)
+	if _, err := handle.Writer().Exec(`DELETE FROM feeds`); err != nil {
+		t.Fatal(err)
+	}
+	seedFeed(t, handle.Writer(), "live")
+	if _, err := handle.Writer().Exec(
+		`INSERT INTO feeds (id, name, url, archived) VALUES ('arch', 'Arch', 'https://arch.example/rss', 1)`); err != nil {
+		t.Fatal(err)
+	}
+
+	c := cache.New(handle, func(_ context.Context, url string) (*feed.Parsed, error) {
+		if url == "https://arch.example/rss" {
+			t.Errorf("poller fetched archived feed %s", url)
+		}
+		return &feed.Parsed{Title: "F", Items: []feed.Item{
+			{Link: url + "#1", Title: "One", Content: "body", PubDate: "Fri, 05 Jun 2026 00:00:00 GMT"},
+		}}, nil
+	})
+	r := &jobs.Runner{DB: handle, Cache: c, Log: quietLog(), CapBytes: 1 << 30, DBPath: "unused"}
+	r.PollAllFeedsForTest(context.Background())
+
+	if count(t, handle.Reader(), "feed_id='live'") != 1 {
+		t.Error("live feed not polled")
+	}
+	if count(t, handle.Reader(), "feed_id='arch'") != 0 {
+		t.Error("archived feed unexpectedly got articles from poll")
+	}
+}
+
+func TestEnforceSizeCapProtectsArchivedFeed(t *testing.T) {
+	handle := newTestDB(t)
+	w := handle.Writer()
+	seedFeed(t, w, "live")
+	if _, err := w.Exec(
+		`INSERT INTO feeds (id, name, url, archived) VALUES ('arch', 'Arch', 'https://arch.example/rss', 1)`); err != nil {
+		t.Fatal(err)
+	}
+
+	big := strings.Repeat("x", 8*1024)
+	for i := 0; i < 150; i++ {
+		pub := fmt.Sprintf("%02d Jun 2026 00:00:00 GMT", (i%28)+1)
+		seedArticle(t, w, fmt.Sprintf("n%03d", i), "live", pub, big, 0)
+	}
+	// Oldest row of all, unstarred, but belongs to an archived feed: must survive.
+	seedArticle(t, w, "archOld", "arch", "01 Jan 2020 00:00:00 GMT", big, 0)
+
+	cap := dbSize(t, w) * 6 / 10
+	if _, err := jobs.EnforceSizeCap(handle, cap, quietLog()); err != nil {
+		t.Fatalf("EnforceSizeCap: %v", err)
+	}
+	if count(t, handle.Reader(), "article_id='archOld'") != 1 {
+		t.Error("archived feed article was evicted by size cap")
+	}
+}

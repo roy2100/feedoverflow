@@ -8,6 +8,8 @@ export interface Feed {
   latest_article_at?: number | null;
   /** Per-feed Web Push opt-in. Absent on responses from an older server. */
   push_enabled?: boolean;
+  /** Frozen feed: stops polling/fetching while keeping stored history readable and searchable. */
+  archived?: boolean;
 }
 
 /**
@@ -23,6 +25,7 @@ export interface FeedPatch {
   name?: string;
   url?: string;
   push_enabled?: boolean;
+  archived?: boolean;
 }
 
 /**

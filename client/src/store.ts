@@ -394,8 +394,22 @@ export const useStore = create<StoreState>((set, get) => ({
       body: JSON.stringify(patch),
     });
     if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || '保存失败');
-    set((state) => ({
-      feeds: state.feeds.map((f) => (f.id === feedId ? { ...f, ...patch } : f)),
-    }));
+    // Archiving clears push_enabled server-side; mirror that locally so the bell
+    // and device warning stay accurate without waiting for a refetch.
+    const nextPatch: FeedPatch =
+      patch.archived === true ? { ...patch, push_enabled: false } : patch;
+    set((state) => {
+      const feeds = state.feeds.map((f) => (f.id === feedId ? { ...f, ...nextPatch } : f));
+      const updated = feeds.find((f) => f.id === feedId);
+      const selectedView =
+        updated && state.selectedView.type === 'feed' && state.selectedView.feed?.id === feedId
+          ? { ...state.selectedView, feed: updated }
+          : state.selectedView;
+      const lastListView =
+        updated && state.lastListView.type === 'feed' && state.lastListView.feed?.id === feedId
+          ? { ...state.lastListView, feed: updated }
+          : state.lastListView;
+      return { feeds, selectedView, lastListView };
+    });
   },
 }));

@@ -322,4 +322,57 @@ describe('FeedsPanel OPML export', () => {
     render(<FeedsPanel feeds={[]} onDelete={vi.fn()} onUpdate={vi.fn()} onAdd={vi.fn()} />);
     expect(screen.queryByText('导出 OPML')).not.toBeInTheDocument();
   });
+
+  it('hides the export when every feed is archived', () => {
+    render(
+      <FeedsPanel
+        feeds={[{ id: '1', name: 'Old', url: 'https://old.example/rss', archived: true }]}
+        onDelete={vi.fn()}
+        onUpdate={vi.fn()}
+        onAdd={vi.fn()}
+      />,
+    );
+    expect(screen.queryByText('导出 OPML')).not.toBeInTheDocument();
+  });
+});
+
+describe('FeedsPanel archive', () => {
+  it('archives an active feed in one click without confirmation', async () => {
+    const onUpdate = vi.fn().mockResolvedValue(undefined);
+    render(<FeedsPanel feeds={feeds} onDelete={vi.fn()} onUpdate={onUpdate} onAdd={vi.fn()} />);
+
+    fireEvent.click(screen.getAllByTitle('归档（停止更新，保留历史）')[0]);
+
+    await waitFor(() => expect(onUpdate).toHaveBeenCalledWith('1', { archived: true }));
+  });
+
+  it('groups archived feeds separately, hides push bell, locks URL edit, and allows restore', async () => {
+    const onUpdate = vi.fn().mockResolvedValue(undefined);
+    render(
+      <FeedsPanel
+        feeds={[
+          { id: '1', name: 'Live', url: 'https://live.example/rss' },
+          { id: '2', name: 'Frozen', url: 'https://frozen.example/rss', archived: true },
+        ]}
+        onDelete={vi.fn()}
+        onUpdate={onUpdate}
+        onAdd={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText('已归档 (1)')).toBeInTheDocument();
+    // Only the active feed renders a push bell.
+    expect(screen.getAllByTitle(/更新推送/)).toHaveLength(1);
+
+    // Edit on the archived feed locks the URL field but still allows renaming.
+    fireEvent.click(screen.getAllByTitle('编辑')[1]);
+    expect(screen.getByPlaceholderText('订阅地址')).toBeDisabled();
+    fireEvent.change(screen.getByPlaceholderText('名称'), { target: { value: 'Frozen v2' } });
+    fireEvent.click(screen.getByTitle('保存'));
+    await waitFor(() => expect(onUpdate).toHaveBeenCalledWith('2', { name: 'Frozen v2' }));
+
+    // Unarchive restores in one click.
+    fireEvent.click(screen.getByTitle('取消归档'));
+    await waitFor(() => expect(onUpdate).toHaveBeenCalledWith('2', { archived: false }));
+  });
 });

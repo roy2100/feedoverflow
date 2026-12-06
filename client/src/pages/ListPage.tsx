@@ -1,4 +1,5 @@
 import { useAudio } from '../AudioContext';
+import ArchivedBanner from '../components/ArchivedBanner';
 import ArticleList from '../components/ArticleList';
 import TrendChart from '../components/TrendChart';
 import { useStore } from '../store';
@@ -20,6 +21,7 @@ export default function ListPage({ onNavigate }: ListPageProps) {
     listMode,
     setListMode,
     setSearchTab,
+    updateFeed,
   } = useStore();
   const { currentEpisode, isPlaying, isBuffering, onPlay } = useAudio();
 
@@ -48,7 +50,15 @@ export default function ListPage({ onNavigate }: ListPageProps) {
       onSetListMode={setListMode}
       searchTab={searchTabOf(selectedView)}
       onSetSearchTab={setSearchTab}
-      topSlot={selectedView.type === 'trend' ? <TrendChart /> : undefined}
+      topSlot={
+        selectedView.type === 'trend' ? (
+          <TrendChart />
+        ) : selectedView.type === 'feed' && selectedView.feed?.archived ? (
+          <ArchivedBanner
+            onUnarchive={() => updateFeed(selectedView.feed!.id, { archived: false })}
+          />
+        ) : undefined
+      }
       emptyText={emptyTextOf(selectedView)}
     />
   );

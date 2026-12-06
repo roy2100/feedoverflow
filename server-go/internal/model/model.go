@@ -17,6 +17,9 @@ type Feed struct {
 	// watermark (feeds.last_notified_ts) is deliberately not exposed — it is
 	// poller bookkeeping, not something a client acts on.
 	PushEnabled bool `json:"push_enabled"`
+	// Archived freezes the feed: no polling, warming, or on-demand fetches, while
+	// keeping its stored history readable and searchable.
+	Archived bool `json:"archived"`
 }
 
 // Article is the enriched article shape returned by the list/detail endpoints.

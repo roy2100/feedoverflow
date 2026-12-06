@@ -181,6 +181,10 @@ func InitSchema(db *sql.DB) error {
 	// the poller seeds it to now rather than replaying the backlog.
 	execIgnore(db, `ALTER TABLE feeds ADD COLUMN push_enabled INTEGER DEFAULT 0`)
 	execIgnore(db, `ALTER TABLE feeds ADD COLUMN last_notified_ts INTEGER`)
+	// Per-feed archive flag (default off). Archived feeds stop fetching/polling
+	// upstream while keeping their stored articles readable, searchable, and
+	// protected from the 2GB size-cap trimmer.
+	execIgnore(db, `ALTER TABLE feeds ADD COLUMN archived INTEGER NOT NULL DEFAULT 0`)
 	// Podcast playback position (whole seconds) and when it was last written (epoch
 	// ms). Both NULL means "never played, or played to the end" — the row is cleared
 	// once an episode finishes, so a non-NULL play_position is always worth resuming.

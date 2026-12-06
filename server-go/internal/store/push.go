@@ -55,7 +55,7 @@ func SetFeedPush(w *sql.DB, id string, enabled bool, now int64) (int64, error) {
 func PushEnabledFeed(r *sql.DB, id string) (PushFeed, bool, error) {
 	var f PushFeed
 	err := r.QueryRow(
-		`SELECT id, name, last_notified_ts FROM feeds WHERE id = ? AND push_enabled = 1`, id).
+		`SELECT id, name, last_notified_ts FROM feeds WHERE id = ? AND push_enabled = 1 AND COALESCE(archived, 0) = 0`, id).
 		Scan(&f.ID, &f.Name, &f.LastNotifiedTs)
 	if err == sql.ErrNoRows {
 		return PushFeed{}, false, nil

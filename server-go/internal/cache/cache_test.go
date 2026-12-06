@@ -313,3 +313,54 @@ func TestStartCacheWarming(t *testing.T) {
 		t.Errorf("warming persisted %d rows, want 2", rows)
 	}
 }
+
+func TestArchivedFeedSkippedByEnsureFreshAndWarming(t *testing.T) {
+	handle := newTestDB(t)
+	if _, err := handle.Writer().Exec(`DELETE FROM feeds`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := handle.Writer().Exec(
+		`INSERT INTO feeds (id, name, url, archived) VALUES ('a1', 'Arch', 'https://arch.example/rss', 1)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := handle.Writer().Exec(
+		`INSERT INTO feeds (id, name, url, archived) VALUES ('l1', 'Live', 'https://live.example/rss', 0)`); err != nil {
+		t.Fatal(err)
+	}
+
+	var calls int32
+	c := cache.New(handle, func(_ context.Context, url string) (*feed.Parsed, error) {
+		atomic.AddInt32(&calls, 1)
+		if url == "https://arch.example/rss" {
+			t.Errorf("archived feed should never be fetched: %s", url)
+		}
+		return &feed.Parsed{Title: "Live", Items: []feed.Item{
+			{Link: url + "#1", Title: "One", Content: "b", PubDate: "Fri, 05 Jun 2026 00:00:00 GMT"},
+		}}, nil
+	})
+
+	// EnsureFresh on a never-fetched archived feed must be a no-op.
+	if err := c.EnsureFresh(context.Background(), model.Feed{
+		ID: "a1", Name: "Arch", URL: "https://arch.example/rss", Archived: true,
+	}); err != nil {
+		t.Fatalf("EnsureFresh: %v", err)
+	}
+	if got := atomic.LoadInt32(&calls); got != 0 {
+		t.Fatalf("archived feed fetched on EnsureFresh: %d calls", got)
+	}
+
+	// StartCacheWarming must warm only the live feed.
+	if err := c.StartCacheWarming(); err != nil {
+		t.Fatalf("StartCacheWarming: %v", err)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for !c.Ready() {
+		if time.Now().After(deadline) {
+			t.Fatal("warming did not flip Ready() within 5s")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if got := atomic.LoadInt32(&calls); got != 1 {
+		t.Errorf("warming fetched %d feeds, want 1 (live only)", got)
+	}
+}

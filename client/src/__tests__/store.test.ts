@@ -676,3 +676,23 @@ describe('trend', () => {
     expect(useStore.getState().lastListView).toEqual({ type: 'starred' });
   });
 });
+
+describe('archive feed', () => {
+  it('clears push_enabled and keeps selectedView/lastListView synced when archiving', async () => {
+    const f = { id: 'f1', name: 'Blog', url: 'https://blog.example/rss', push_enabled: true };
+    useStore.setState({
+      feeds: [f],
+      selectedView: { type: 'feed', feed: f },
+      lastListView: { type: 'feed', feed: f },
+    });
+
+    await useStore.getState().updateFeed('f1', { archived: true });
+
+    expect(useStore.getState().feeds[0]).toMatchObject({ archived: true, push_enabled: false });
+    expect(useStore.getState().selectedView.feed).toMatchObject({
+      archived: true,
+      push_enabled: false,
+    });
+    expect(useStore.getState().lastListView.feed).toMatchObject({ archived: true });
+  });
+});

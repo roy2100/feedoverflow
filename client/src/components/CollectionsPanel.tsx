@@ -20,7 +20,11 @@ function ruleSummary(rule: CollectionRule, feeds: Feed[]): string {
   const feed = rule.feedId ? feeds.find((f) => f.id === rule.feedId) : undefined;
   // A rule can outlive the feed it names — deleting a feed leaves the rule alone
   // rather than silently rewriting what the user asked for.
-  const source = rule.feedId ? (feed ? feed.name : '已删除的订阅源') : '全部订阅源';
+  const source = rule.feedId
+    ? feed
+      ? `${feed.name}${feed.archived ? '（已归档）' : ''}`
+      : '已删除的订阅源'
+    : '全部订阅源';
   const parts = [source];
   if (rule.include) parts.push(`含「${rule.include}」`);
   if (rule.exclude) parts.push(`不含「${rule.exclude}」`);
@@ -259,6 +263,7 @@ export function CollectionEditor({ collection, feeds, onCancel, onSave }: Collec
               {feeds.map((f) => (
                 <option key={f.id} value={f.id}>
                   {f.name}
+                  {f.archived ? '（已归档）' : ''}
                 </option>
               ))}
             </select>

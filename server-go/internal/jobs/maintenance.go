@@ -92,7 +92,9 @@ func EnforceSizeCap(handle *db.DB, capBytes int64, log *slog.Logger) (int64, err
 
 	rows, err := handle.Reader().Query(
 		`SELECT article_id, pub_date, updated_at, LENGTH(content) + LENGTH(summary) AS bytes
-		 FROM article_states WHERE COALESCE(is_starred, 0) = 0`)
+		 FROM article_states
+		 WHERE COALESCE(is_starred, 0) = 0
+		   AND NOT EXISTS (SELECT 1 FROM feeds WHERE feeds.id = article_states.feed_id AND COALESCE(feeds.archived, 0) = 1)`)
 	if err != nil {
 		return 0, err
 	}

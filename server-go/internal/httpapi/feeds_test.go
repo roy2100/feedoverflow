@@ -435,3 +435,89 @@ func TestExportOPMLRoundTrip(t *testing.T) {
 		}
 	}
 }
+
+func TestArchiveFeedLifecycle(t *testing.T) {
+	var calls int
+	var failWith error
+	s := newFeedsServer(t, stubParse(&calls, &failWith))
+	h := s.NewLocalRouter()
+
+	rec := do(h, "POST", "/api/feeds", `{"url":"https://arch.example/rss","name":"Arch"}`, jsonHdr())
+	if rec.Code != 200 {
+		t.Fatalf("add: %d %s", rec.Code, rec.Body.String())
+	}
+	var added struct{ ID string }
+	_ = json.Unmarshal(rec.Body.Bytes(), &added)
+
+	// Seed an article and enable push before archiving.
+	seedStarred(t, s, "a1", added.ID, "https://arch.example/rss", 0)
+	if rec := do(h, "PATCH", "/api/feeds/"+added.ID, `{"push_enabled":true}`, jsonHdr()); rec.Code != 200 {
+		t.Fatalf("enable push: %d %s", rec.Code, rec.Body.String())
+	}
+
+	// Archive the feed: archived becomes true and push_enabled is cleared.
+	if rec := do(h, "PATCH", "/api/feeds/"+added.ID, `{"archived":true}`, jsonHdr()); rec.Code != 200 {
+		t.Fatalf("archive: %d %s", rec.Code, rec.Body.String())
+	}
+	f, ok, err := store.GetFeed(s.DB.Reader(), added.ID)
+	if err != nil || !ok {
+		t.Fatalf("GetFeed: ok=%v err=%v", ok, err)
+	}
+	if !f.Archived || f.PushEnabled {
+		t.Fatalf("after archive: archived=%v push=%v (want true, false)", f.Archived, f.PushEnabled)
+	}
+
+	// Re-adding the same URL reports that it is archived.
+	rec = do(h, "POST", "/api/feeds", `{"url":"https://arch.example/rss"}`, jsonHdr())
+	if rec.Code != 409 || !strings.Contains(rec.Body.String(), "已归档") {
+		t.Fatalf("re-add archived: want 409 已归档, got %d %s", rec.Code, rec.Body.String())
+	}
+
+	// While archived: URL change and enabling push are rejected; rename works.
+	if rec := do(h, "PATCH", "/api/feeds/"+added.ID, `{"url":"https://other.example/rss"}`, jsonHdr()); rec.Code != 400 {
+		t.Fatalf("url edit while archived: want 400, got %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := do(h, "PATCH", "/api/feeds/"+added.ID, `{"push_enabled":true}`, jsonHdr()); rec.Code != 400 {
+		t.Fatalf("push enable while archived: want 400, got %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := do(h, "PATCH", "/api/feeds/"+added.ID, `{"name":"Arch Renamed"}`, jsonHdr()); rec.Code != 200 {
+		t.Fatalf("rename while archived: %d %s", rec.Code, rec.Body.String())
+	}
+
+	// Opening an archived feed serves stored articles without fetching upstream.
+	beforeCalls := calls
+	rec = do(h, "GET", "/api/feeds/"+added.ID+"/articles", "", nil)
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"a1"`) {
+		t.Fatalf("get archived articles: %d %s", rec.Code, rec.Body.String())
+	}
+	if calls != beforeCalls {
+		t.Errorf("get archived articles triggered upstream fetch: calls=%d want %d", calls, beforeCalls)
+	}
+
+	// OPML export excludes archived feeds.
+	rec = do(h, "GET", "/api/feeds/export-opml", "", nil)
+	if rec.Code != 200 {
+		t.Fatalf("export opml: %d", rec.Code)
+	}
+	if strings.Contains(rec.Body.String(), "https://arch.example/rss") {
+		t.Errorf("OPML export should exclude archived feed")
+	}
+
+	// Digest mode excludes archived feeds.
+	rec = do(h, "GET", "/api/all-articles?mode=digest", "", nil)
+	if rec.Code != 200 {
+		t.Fatalf("digest: %d", rec.Code)
+	}
+	if strings.Contains(rec.Body.String(), `"a1"`) {
+		t.Errorf("digest mode should exclude archived feed articles")
+	}
+
+	// Unarchive restores active state (push remains off).
+	if rec := do(h, "PATCH", "/api/feeds/"+added.ID, `{"archived":false}`, jsonHdr()); rec.Code != 200 {
+		t.Fatalf("unarchive: %d %s", rec.Code, rec.Body.String())
+	}
+	f, _, _ = store.GetFeed(s.DB.Reader(), added.ID)
+	if f.Archived || f.PushEnabled {
+		t.Fatalf("after unarchive: archived=%v push=%v (want false, false)", f.Archived, f.PushEnabled)
+	}
+}

@@ -29,13 +29,17 @@ func (s *Server) postFeed(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Reject a known dupe up front (idx_feeds_url is unique) with a clear message.
-	exists, err := store.FeedURLExists(s.DB.Reader(), body.URL)
+	exists, archived, err := store.FeedURLStatus(s.DB.Reader(), body.URL)
 	if err != nil {
 		serverError(w, err)
 		return
 	}
 	if exists {
-		httpx.WriteJSON(w, http.StatusConflict, map[string]any{"error": "该 Feed 已存在"})
+		msg := "该 Feed 已存在"
+		if archived {
+			msg = "该 Feed 已归档，可在管理中取消归档"
+		}
+		httpx.WriteJSON(w, http.StatusConflict, map[string]any{"error": msg})
 		return
 	}
 
@@ -142,6 +146,9 @@ func (s *Server) getExportOPML(w http.ResponseWriter, _ *http.Request) {
 	}
 	cands := make([]feeds.Candidate, 0, len(list))
 	for _, f := range list {
+		if f.Archived {
+			continue
+		}
 		cands = append(cands, feeds.Candidate{Name: f.Name, URL: f.URL})
 	}
 	out, err := feeds.BuildOPML(cands)
@@ -171,15 +178,43 @@ func (s *Server) patchFeed(w http.ResponseWriter, r *http.Request) {
 		Name        *string `json:"name"`
 		URL         *string `json:"url"`
 		PushEnabled *bool   `json:"push_enabled"`
+		Archived    *bool   `json:"archived"`
 	}
 	_ = json.NewDecoder(r.Body).Decode(&body)
-	if body.Name == nil && body.URL == nil && body.PushEnabled == nil {
+	if body.Name == nil && body.URL == nil && body.PushEnabled == nil && body.Archived == nil {
 		httpx.WriteJSON(w, http.StatusBadRequest, map[string]any{"error": "name required"})
 		return
 	}
 	id := chi.URLParam(r, "id")
 
-	if body.URL != nil && !s.applyFeedURL(w, r, id, strings.TrimSpace(*body.URL)) {
+	current, ok, err := store.GetFeed(s.DB.Reader(), id)
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	if !ok {
+		httpx.WriteJSON(w, http.StatusNotFound, map[string]any{"error": "Not found"})
+		return
+	}
+
+	targetArchived := current.Archived
+	if body.Archived != nil {
+		targetArchived = *body.Archived
+	}
+
+	if body.URL != nil {
+		nextURL := strings.TrimSpace(*body.URL)
+		if targetArchived && nextURL != current.URL {
+			httpx.WriteJSON(w, http.StatusBadRequest, map[string]any{"error": "已归档的订阅源不能修改地址，请先取消归档"})
+			return
+		}
+		if !s.applyFeedURL(w, r, id, nextURL) {
+			return
+		}
+	}
+
+	if body.PushEnabled != nil && *body.PushEnabled && targetArchived {
+		httpx.WriteJSON(w, http.StatusBadRequest, map[string]any{"error": "已归档的订阅源无法开启推送"})
 		return
 	}
 
@@ -192,6 +227,18 @@ func (s *Server) patchFeed(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		changes, err := store.RenameFeed(s.DB.Writer(), id, name)
+		if err != nil {
+			serverError(w, err)
+			return
+		}
+		if changes == 0 {
+			httpx.WriteJSON(w, http.StatusNotFound, map[string]any{"error": "Not found"})
+			return
+		}
+	}
+
+	if body.Archived != nil {
+		changes, err := store.SetFeedArchived(s.DB.Writer(), id, *body.Archived)
 		if err != nil {
 			serverError(w, err)
 			return
