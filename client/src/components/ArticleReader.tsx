@@ -1,5 +1,6 @@
 import {
   Star,
+  ExternalLink,
   AlignLeft,
   Mic,
   Play,
@@ -626,26 +627,17 @@ export default function ArticleReader({
               href={article.link}
               target="_blank"
               rel="noopener noreferrer"
+              aria-label="原文"
+              title="原文"
               style={{
                 display: 'flex',
                 alignItems: 'center',
-                gap: 4,
-                fontSize: 'var(--text-md)',
                 color: 'var(--accent)',
                 textDecoration: 'none',
                 padding: 6,
               }}
             >
-              <svg width="11" height="11" viewBox="0 0 12 12" fill="none">
-                <path
-                  d="M2 10L10 2M10 2H5M10 2v5"
-                  stroke="currentColor"
-                  strokeWidth="1.5"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-              </svg>
-              原文
+              <ExternalLink size={18} strokeWidth={1.5} />
             </a>
           )}
         </div>
