@@ -351,7 +351,9 @@ export default function FeedSidebar({
         {/* Collections — saved streams merging several feeds. Purely a list, like
             订阅源 below: creating and editing them lives in the 管理 modal's 合集
             tab, so an empty section has nothing to offer and doesn't render. */}
-        {collections.length > 0 && <SectionLabel style={{ marginTop: 8 }}>合集</SectionLabel>}
+        {collections.length > 0 && (
+          <SectionLabel style={{ marginTop: 8 }}>合集 ({collections.length})</SectionLabel>
+        )}
         {collections.map((collection) => (
           <NavItem
             key={collection.id}
@@ -365,7 +367,9 @@ export default function FeedSidebar({
         ))}
 
         {/* Feed list */}
-        {activeFeeds.length > 0 && <SectionLabel style={{ marginTop: 8 }}>订阅源</SectionLabel>}
+        {activeFeeds.length > 0 && (
+          <SectionLabel style={{ marginTop: 8 }}>订阅源 ({activeFeeds.length})</SectionLabel>
+        )}
         {activeFeeds.map((feed) => {
           const isSelected = hlType === 'feed' && hlFeedId === feed.id;
           return (
