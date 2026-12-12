@@ -4,6 +4,8 @@ import { useState, useEffect, useRef, forwardRef } from 'react';
 import type { Feed } from '../types';
 
 interface AddFeedPanelProps {
+  /** Pre-filled feed URL (e.g. from Android share intent). */
+  initialUrl?: string;
   onAdd: (input: { url: string }) => Promise<void>;
   onImport: (newFeeds: Feed[]) => void;
   /** Finished or cancelled — the shell decides whether that means back or close. */
@@ -14,8 +16,12 @@ interface AddFeedPanelProps {
 // two *ways to add one thing*; the shell's tab bar is two *things* — they are
 // different axes, so they never share a row. The shell swaps its tabs for a title
 // while this is open, which keeps exactly one strip on screen.
-export default function AddFeedPanel({ onAdd, onImport, onDone }: AddFeedPanelProps) {
+export default function AddFeedPanel({ initialUrl, onAdd, onImport, onDone }: AddFeedPanelProps) {
   const [tab, setTab] = useState<'manual' | 'opml'>('manual');
+
+  useEffect(() => {
+    if (initialUrl !== undefined) setTab('manual');
+  }, [initialUrl]);
 
   return (
     <div style={{ overflowY: 'auto', flex: 1 }}>
@@ -58,7 +64,7 @@ export default function AddFeedPanel({ onAdd, onImport, onDone }: AddFeedPanelPr
       </div>
 
       {tab === 'manual' ? (
-        <ManualTab onAdd={onAdd} onDone={onDone} />
+        <ManualTab initialUrl={initialUrl} onAdd={onAdd} onDone={onDone} />
       ) : (
         <OpmlTab onImport={onImport} onDone={onDone} />
       )}
@@ -68,16 +74,21 @@ export default function AddFeedPanel({ onAdd, onImport, onDone }: AddFeedPanelPr
 
 // ── Manual Tab ────────────────────────────────────────────────────────────────
 interface ManualTabProps {
+  initialUrl?: string;
   onAdd: (input: { url: string }) => Promise<void>;
   onDone: () => void;
 }
 
-function ManualTab({ onAdd, onDone }: ManualTabProps) {
-  const [url, setUrl] = useState('');
+function ManualTab({ initialUrl, onAdd, onDone }: ManualTabProps) {
+  const [url, setUrl] = useState(initialUrl ?? '');
   const [adding, setAdding] = useState(false);
   const [error, setError] = useState('');
   const [rsshubBase, setRsshubBase] = useState('http://localhost:1200');
   const urlRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (initialUrl !== undefined) setUrl(initialUrl);
+  }, [initialUrl]);
 
   useEffect(() => {
     urlRef.current?.focus();

@@ -139,6 +139,27 @@ export function clearProgress(id: string) {
   send(`${API}/${encodeURIComponent(id)}`, 'DELETE');
 }
 
+// Local-cache-only mirrors for NativeAudioEngine: when Android's
+// PodcastPlaybackService owns playback, it persists progress directly to
+// /api/podcast-progress from the background service. The WebView still mirrors
+// incoming position ticks into `positions` so "继续" labels stay accurate
+// without double-posting over HTTP.
+export function syncProgressLocally(id: string, position: number, duration: number) {
+  if (!id || !Number.isFinite(position) || position <= 0) return;
+  if (Number.isFinite(duration) && duration > 0 && position > duration - END_MARGIN_SECONDS) {
+    if (positions.has(id)) clearProgressLocally(id);
+    return;
+  }
+  positions.set(id, Math.round(position));
+  notify();
+}
+
+export function clearProgressLocally(id: string) {
+  if (!id) return;
+  positions.delete(id);
+  notify();
+}
+
 /** Test seam — drops the in-memory map so each case starts from a cold app. */
 export function __resetProgressCache() {
   positions.clear();

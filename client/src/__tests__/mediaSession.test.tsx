@@ -2,6 +2,8 @@ import { act, render, screen } from '@testing-library/react';
 import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest';
 
 import PodcastPlayer from '../components/PodcastPlayer';
+import { HtmlAudioEngine, NativeAudioEngine, type AudioEngine } from '../lib/audioEngine';
+import type { FeedOverflowNativeBridge } from '../lib/nativeBridge';
 import type { Article } from '../types';
 
 const noop = () => {};
@@ -63,24 +65,24 @@ function fire(action: string, details: object = {}) {
   });
 }
 
-function renderPlayer(isPlaying = true) {
+function renderPlayer(isPlaying = true, customEngine?: AudioEngine) {
   const audio = document.createElement('audio');
   audio.currentTime = 30;
   audio.play = vi.fn().mockResolvedValue(undefined);
   audio.pause = vi.fn();
-  const audioRef = { current: audio } as React.RefObject<HTMLAudioElement>;
+  const engine = customEngine ?? new HtmlAudioEngine(audio);
   const onClose = vi.fn();
   const view = render(
     <PodcastPlayer
       episode={EPISODE}
-      audioRef={audioRef}
+      engine={engine}
       isPlaying={isPlaying}
       isBuffering={false}
       onTogglePlay={noop}
       onClose={onClose}
     />,
   );
-  return { audio, onClose, view };
+  return { audio, engine, onClose, view };
 }
 
 describe('podcast lock-screen controls', () => {
@@ -135,5 +137,31 @@ describe('podcast lock-screen controls', () => {
     view.unmount();
     expect(ms.metadata).toBeNull();
     expect(ms.playbackState).toBe('none');
+  });
+
+  it('suppresses Web MediaSession when NativeAudioEngine owns OS media controls', () => {
+    const bridge = {
+      getVersion: () => 1,
+      webReady: vi.fn(),
+      setCanGoBack: vi.fn(),
+      audioPlayEpisode: vi.fn(),
+      audioPlay: vi.fn(),
+      audioPause: vi.fn(),
+      audioSeek: vi.fn(),
+      audioSetSpeed: vi.fn(),
+      audioStop: vi.fn(),
+      audioRequestState: vi.fn(),
+      share: vi.fn(),
+      saveTextFile: vi.fn(),
+      openServerSettings: vi.fn(),
+    } satisfies FeedOverflowNativeBridge;
+    const nativeEngine = new NativeAudioEngine(bridge);
+
+    renderPlayer(true, nativeEngine);
+
+    expect(ms.metadata).toBeNull();
+    expect(ms.playbackState).toBe('none');
+    expect(ms.handlers.size).toBe(0);
+    expect(ms.setPositionState).not.toHaveBeenCalled();
   });
 });

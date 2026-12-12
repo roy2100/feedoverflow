@@ -1,14 +1,15 @@
 import { Play, Pause, X, Loader2 } from 'lucide-react';
-import { useState, useEffect } from 'react';
+import { useCallback, useSyncExternalStore } from 'react';
 
 import { useIsMobile } from '../hooks/useIsMobile';
 import { useMediaSession } from '../hooks/useMediaSession';
+import { parseClock, type AudioEngine } from '../lib/audioEngine';
 import { decodeEntities } from '../lib/decodeEntities';
 import type { Article } from '../types';
 
 interface PodcastPlayerProps {
   episode: Article;
-  audioRef: React.RefObject<HTMLAudioElement>;
+  engine: AudioEngine;
   isPlaying: boolean;
   isBuffering: boolean;
   onTogglePlay: () => void;
@@ -17,46 +18,16 @@ interface PodcastPlayerProps {
 
 export default function PodcastPlayer({
   episode,
-  audioRef,
+  engine,
   isPlaying,
   isBuffering,
   onTogglePlay,
   onClose,
 }: PodcastPlayerProps) {
-  const [currentTime, setCurrentTime] = useState(0);
-  const [duration, setDuration] = useState(0);
-  const [speed, setSpeed] = useState(1);
+  const subscribe = useCallback((cb: () => void) => engine.subscribe(cb), [engine]);
+  const getSnapshot = useCallback(() => engine.getSnapshot(), [engine]);
+  const { currentTime, duration, speed } = useSyncExternalStore(subscribe, getSnapshot);
   const isMobile = useIsMobile();
-
-  useEffect(() => {
-    const audio = audioRef.current;
-    if (!audio) return;
-    const onTime = () => setCurrentTime(audio.currentTime);
-    const onMeta = () => setDuration(isFinite(audio.duration) ? audio.duration : 0);
-    audio.addEventListener('timeupdate', onTime);
-    audio.addEventListener('loadedmetadata', onMeta);
-    audio.addEventListener('durationchange', onMeta);
-    return () => {
-      audio.removeEventListener('timeupdate', onTime);
-      audio.removeEventListener('loadedmetadata', onMeta);
-      audio.removeEventListener('durationchange', onMeta);
-    };
-  }, []); // eslint-disable-line -- audioRef is a stable ref
-
-  useEffect(() => {
-    setCurrentTime(0);
-    setDuration(0);
-    setSpeed(1);
-    if (audioRef.current) audioRef.current.playbackRate = 1;
-  }, [episode?.id]); // eslint-disable-line
-
-  // Parse the feed-provided clock duration ("33:56" / "1:29:55") to seconds.
-  const parseClock = (s: string | undefined): number => {
-    if (!s) return 0;
-    const parts = s.split(':').map(Number);
-    if (parts.some((n) => isNaN(n))) return 0;
-    return parts.reduce((acc, n) => acc * 60 + n, 0);
-  };
 
   // Streaming sources often expose no `duration` on the audio element (stays 0
   // or Infinity), which would strand the seek bar at full and show 0:00. Fall
@@ -68,17 +39,14 @@ export default function PodcastPlayer({
   // element duration is 0: clamping to that would send every forward skip back
   // to the start.
   const seekTo = (t: number) => {
-    const a = audioRef.current;
-    if (!a) return;
     const max = effectiveDuration || t;
-    const next = Math.max(0, Math.min(t, max));
-    a.currentTime = next;
-    setCurrentTime(next);
+    engine.seek(Math.max(0, Math.min(t, max)));
   };
 
-  const skip = (sec: number) => seekTo((audioRef.current?.currentTime ?? 0) + sec);
+  const skip = (sec: number) => seekTo(engine.getSnapshot().currentTime + sec);
 
   useMediaSession({
+    enabled: !engine.isNative,
     title: decodeEntities(episode.title),
     artist: episode.feedName || '',
     isPlaying,
@@ -87,8 +55,8 @@ export default function PodcastPlayer({
     playbackRate: speed,
     // Not onTogglePlay: the OS names the action it wants, and a duplicate
     // "play" while already playing must not pause.
-    onPlay: () => audioRef.current?.play().catch(console.error),
-    onPause: () => audioRef.current?.pause(),
+    onPlay: () => engine.play(),
+    onPause: () => engine.pause(),
     onSeek: seekTo,
     onSkip: skip,
     onStop: onClose,
@@ -96,8 +64,7 @@ export default function PodcastPlayer({
 
   const cycleSpeed = () => {
     const next = speed === 1 ? 1.5 : speed === 1.5 ? 2 : 1;
-    setSpeed(next);
-    if (audioRef.current) audioRef.current.playbackRate = next;
+    engine.setSpeed(next);
   };
 
   const fmt = (s: number) => {

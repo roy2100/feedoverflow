@@ -15,6 +15,8 @@ const ARTWORK: MediaImage[] = [
 const SKIP_SECONDS = 15;
 
 interface Options {
+  /** Disabled when NativeAudioEngine owns OS media controls via Android Media3. */
+  enabled?: boolean;
   title: string;
   artist: string;
   isPlaying: boolean;
@@ -37,6 +39,7 @@ interface Options {
 // lock screen shows the PWA name as the title and the UA's own default skip
 // buttons, which is what a bare <audio> element gets you.
 export function useMediaSession({
+  enabled = true,
   title,
   artist,
   isPlaying,
@@ -49,7 +52,7 @@ export function useMediaSession({
   onSkip,
   onStop,
 }: Options) {
-  const ms = typeof navigator !== 'undefined' ? navigator.mediaSession : undefined;
+  const ms = enabled && typeof navigator !== 'undefined' ? navigator.mediaSession : undefined;
 
   // Handlers are registered once and read the latest callbacks through this
   // ref: re-registering them on every render would mean four times a second

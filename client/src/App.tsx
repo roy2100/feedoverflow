@@ -1,4 +1,13 @@
-import { useState, useEffect, useRef, lazy, Suspense, type ReactNode } from 'react';
+import {
+  useState,
+  useEffect,
+  useRef,
+  useCallback,
+  useSyncExternalStore,
+  lazy,
+  Suspense,
+  type ReactNode,
+} from 'react';
 
 import { AudioContext } from './AudioContext';
 import ArchivedBanner from './components/ArchivedBanner';
@@ -9,12 +18,13 @@ import LoginForm from './components/LoginForm';
 import type { ManageTab } from './components/ManageModal';
 import TrendChart from './components/TrendChart';
 import { useIsMobile } from './hooks/useIsMobile';
+import { HtmlAudioEngine, NativeAudioEngine, type AudioEngine } from './lib/audioEngine';
 import {
-  clearProgress,
-  hydrate as hydrateProgress,
-  loadProgress,
-  saveProgress,
-} from './lib/playbackProgress';
+  getNativeBridge,
+  registerNativeCallbacks,
+  type NativeAudioState,
+} from './lib/nativeBridge';
+import { hydrate as hydrateProgress } from './lib/playbackProgress';
 import FeedsPage from './pages/FeedsPage';
 import ListPage from './pages/ListPage';
 import ReaderPage from './pages/ReaderPage';
@@ -42,25 +52,26 @@ export default function App() {
   const [mobilePage, navigateMobile] = useState<MobilePage>('feeds');
   // One modal manages both 订阅源 and 合集; `sub` opens it straight into the add
   // form, which is what keeps the toolbar's + a one-click path.
-  const [manage, setManage] = useState<{ tab: ManageTab; sub?: 'add-feed' } | null>(null);
+  const [manage, setManage] = useState<{
+    tab: ManageTab;
+    sub?: 'add-feed';
+    initialUrl?: string;
+  } | null>(null);
   const [showSettingsModal, setShowSettingsModal] = useState(false);
   const [readingMode, setReadingMode] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(
     () => localStorage.getItem('sidebar-collapsed') === '1',
   );
   const [currentEpisode, setCurrentEpisode] = useState<Article | null>(null);
-  const [isPlaying, setIsPlaying] = useState(false);
-  const [isBuffering, setIsBuffering] = useState(false);
-  const audioRef = useRef<HTMLAudioElement | null>(null);
-  if (audioRef.current === null) audioRef.current = new Audio();
-  // The audio listeners below are attached once, so they reach the playing
-  // episode through a ref instead of closing over stale state.
-  const episodeRef = useRef<Article | null>(null);
-  episodeRef.current = currentEpisode;
-  // The resume seek that is still waiting for `loadedmetadata`. Kept so
-  // switching episodes mid-load can cancel it — the listener is attached to the
-  // element, not to a source, and would otherwise fire on the next episode.
-  const pendingResumeRef = useRef<(() => void) | null>(null);
+  const engineRef = useRef<AudioEngine | null>(null);
+  if (engineRef.current === null) {
+    const bridge = getNativeBridge();
+    engineRef.current = bridge ? new NativeAudioEngine(bridge) : new HtmlAudioEngine();
+  }
+  const engine = engineRef.current;
+  const subscribeEngine = useCallback((cb: () => void) => engine.subscribe(cb), [engine]);
+  const isPlaying = useSyncExternalStore(subscribeEngine, () => engine.getSnapshot().isPlaying);
+  const isBuffering = useSyncExternalStore(subscribeEngine, () => engine.getSnapshot().isBuffering);
   const readerRef = useRef<HTMLDivElement>(null);
 
   const {
@@ -173,6 +184,16 @@ export default function App() {
       });
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const openArticleById = useCallback(
+    async (id: string) => {
+      const article = await fetchArticleById(id);
+      if (!article) return;
+      selectArticle(article);
+      navigateMobile('article');
+    },
+    [fetchArticleById, selectArticle],
+  );
+
   // Push deep link. A notification names one article, and it is usually not in
   // whatever list the app has loaded, so it is fetched by id. Two arrival paths:
   // `?article=<id>` when the tap cold-started the app, and a service-worker
@@ -186,13 +207,6 @@ export default function App() {
   useEffect(() => {
     if (authed !== true) return;
 
-    const open = async (id: string) => {
-      const article = await fetchArticleById(id);
-      if (!article) return;
-      selectArticle(article);
-      navigateMobile('article');
-    };
-
     const params = new URLSearchParams(window.location.search);
     const initial = params.get('article');
     if (initial) {
@@ -201,12 +215,14 @@ export default function App() {
       params.delete('article');
       const rest = params.toString();
       window.history.replaceState(null, '', window.location.pathname + (rest ? `?${rest}` : ''));
-      void open(initial);
+      void openArticleById(initial);
     }
 
     const onMessage = (e: MessageEvent) => {
       const data = e.data as { type?: string; id?: unknown } | null;
-      if (data?.type === 'open-article' && typeof data.id === 'string') void open(data.id);
+      if (data?.type === 'open-article' && typeof data.id === 'string') {
+        void openArticleById(data.id);
+      }
     };
     navigator.serviceWorker?.addEventListener('message', onMessage);
     // addEventListener alone does not start delivery — messages posted to this
@@ -214,151 +230,120 @@ export default function App() {
     // so without it a tap on an already-open app would just focus the window.
     navigator.serviceWorker?.startMessages();
     return () => navigator.serviceWorker?.removeEventListener('message', onMessage);
-  }, [authed]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [authed, openArticleById]);
 
-  // Remembers where this episode got to. Called on pause/close/hide and every
-  // few seconds while playing — the app can be killed in the background without
-  // any event firing, so the periodic write is the one that usually survives.
-  const persistProgress = () => {
-    const audio = audioRef.current;
-    const episode = episodeRef.current;
-    if (audio && episode) saveProgress(episode.id, audio.currentTime, audio.duration);
+  useEffect(() => {
+    if (engine instanceof HtmlAudioEngine) engine.attach();
+    return () => engine.destroy();
+  }, [engine]);
+
+  // Android WebView shell integration: synchronously push whether the app has
+  // in-app navigation depth to consume a system back gesture (required for
+  // Android 14+ Predictive Back), and register `window.__foNative` callbacks.
+  const canGoBack = isMobile
+    ? mobilePage !== 'feeds' || manage !== null || showSettingsModal
+    : manage !== null || showSettingsModal || readingMode;
+
+  useEffect(() => {
+    getNativeBridge()?.setCanGoBack(canGoBack);
+  }, [canGoBack]);
+
+  const nativeHandlersRef = useRef({
+    onBack: () => {},
+    onAudioState: (_state: NativeAudioState) => {},
+    openArticle: (_articleId: string) => {},
+    openAddFeed: (_url: string) => {},
+  });
+  nativeHandlersRef.current = {
+    onBack: () => {
+      if (manage !== null || showSettingsModal) {
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+        return;
+      }
+      if (!isMobile && readingMode) {
+        setReadingMode(false);
+        return;
+      }
+      const visible = mobilePage === 'article' && !selectedArticle ? 'list' : mobilePage;
+      if (visible === 'article') navigateMobile('list');
+      else if (visible === 'list') navigateMobile('feeds');
+    },
+    onAudioState: (state) => {
+      if (!(engine instanceof NativeAudioEngine)) return;
+      engine.applyNativeState(state, (ep) => {
+        if (!ep) {
+          setCurrentEpisode(null);
+          return;
+        }
+        setCurrentEpisode((prev) => {
+          if (prev?.id === ep.id) return prev;
+          const existing = useStore.getState().articles.find((a) => a.id === ep.id);
+          if (existing) return existing;
+          return {
+            id: ep.id,
+            feedId: '',
+            feedName: ep.feedName,
+            title: ep.title,
+            summary: '',
+            content: '',
+            link: '',
+            pubDate: '',
+            author: '',
+            audioUrl: ep.audioUrl,
+            audioDuration: ep.audioDuration,
+            isStarred: false,
+          };
+        });
+      });
+    },
+    openArticle: (articleId) => {
+      void openArticleById(articleId);
+    },
+    openAddFeed: (url) => {
+      setManage({ tab: 'feeds', sub: 'add-feed', initialUrl: url });
+    },
   };
 
   useEffect(() => {
-    const audio = audioRef.current;
-    if (!audio) return;
-    const onPlay = () => setIsPlaying(true);
-    const onPause = () => {
-      persistProgress();
-      setIsPlaying(false);
-      setIsBuffering(false);
-    };
-    const onEnded = () => {
-      // Finished: drop the position so playing it again starts at the top.
-      if (episodeRef.current) clearProgress(episodeRef.current.id);
-      setIsPlaying(false);
-      setIsBuffering(false);
-    };
-    // `waiting` fires while audio stalls to buffer; `playing` fires once real
-    // playback (sound) begins — the gap between them is the blank-audio wait.
-    const onWaiting = () => setIsBuffering(true);
-    const onPlaying = () => setIsBuffering(false);
+    const bridge = getNativeBridge();
+    if (!bridge) return;
+    return registerNativeCallbacks({
+      onBack: () => nativeHandlersRef.current.onBack(),
+      onAudioState: (state) => nativeHandlersRef.current.onAudioState(state),
+      openArticle: (articleId) => nativeHandlersRef.current.openArticle(articleId),
+      openAddFeed: (url) => nativeHandlersRef.current.openAddFeed(url),
+    });
+  }, []);
 
-    let lastSaved = 0;
-    const onTime = () => {
-      if (Date.now() - lastSaved < 5000) return;
-      lastSaved = Date.now();
-      persistProgress();
-    };
-    // `visibilitychange` is the reliable one on iOS — backgrounding a PWA that
-    // is then killed never fires `pagehide`, let alone `unload`.
-    const onHide = () => {
-      if (document.visibilityState === 'hidden') persistProgress();
-    };
-
-    audio.addEventListener('play', onPlay);
-    audio.addEventListener('pause', onPause);
-    audio.addEventListener('ended', onEnded);
-    audio.addEventListener('waiting', onWaiting);
-    audio.addEventListener('playing', onPlaying);
-    audio.addEventListener('timeupdate', onTime);
-    document.addEventListener('visibilitychange', onHide);
-    window.addEventListener('pagehide', persistProgress);
-    return () => {
-      audio.removeEventListener('play', onPlay);
-      audio.removeEventListener('pause', onPause);
-      audio.removeEventListener('ended', onEnded);
-      audio.removeEventListener('waiting', onWaiting);
-      audio.removeEventListener('playing', onPlaying);
-      audio.removeEventListener('timeupdate', onTime);
-      document.removeEventListener('visibilitychange', onHide);
-      window.removeEventListener('pagehide', persistProgress);
-    };
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps -- listeners read refs, never state
-
-  // Moves the element to `seconds`, clamped to the duration when the source has
-  // reported one. currentTime can only be set once the source knows its length,
-  // so before metadata the seek is parked on `pendingResumeRef` — the same hook
-  // the resume uses, so switching episodes mid-load cancels it the same way.
-  const seekWhenReady = (audio: HTMLAudioElement, seconds: number) => {
-    if (pendingResumeRef.current) {
-      audio.removeEventListener('loadedmetadata', pendingResumeRef.current);
-      pendingResumeRef.current = null;
-    }
-    const apply = () => {
-      pendingResumeRef.current = null;
-      const max = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : Infinity;
-      try {
-        audio.currentTime = Math.max(0, Math.min(seconds, max));
-      } catch {
-        /* source refused the seek — play from the start */
-      }
-    };
-    if (audio.readyState === HTMLMediaElement.HAVE_NOTHING) {
-      pendingResumeRef.current = apply;
-      audio.addEventListener('loadedmetadata', apply, { once: true });
-    } else {
-      apply();
-    }
-  };
+  useEffect(() => {
+    if (authed !== true) return;
+    const bridge = getNativeBridge();
+    if (!bridge) return;
+    bridge.webReady();
+    bridge.audioRequestState();
+  }, [authed]);
 
   // Without `startAt` the button is a play/pause toggle for the current episode
   // and a "play from where I stopped" for any other. With it — a chapter timestamp
   // in the show notes — it is always "play from there": no toggle, no resume.
   const handlePlay = (article: Article, startAt?: number) => {
-    const audio = audioRef.current;
-    if (!audio) return;
-    if (currentEpisode?.id === article.id) {
-      if (startAt !== undefined) {
-        seekWhenReady(audio, startAt);
-        if (!audio.paused) return;
-      } else if (!audio.paused) {
-        audio.pause();
-        return;
-      }
-      setIsBuffering(true);
-      audio.play().catch(console.error);
-    } else {
-      // Leaving an episode part-way: keep its position before the src swap
-      // wipes currentTime.
-      persistProgress();
-      if (pendingResumeRef.current) {
-        audio.removeEventListener('loadedmetadata', pendingResumeRef.current);
-        pendingResumeRef.current = null;
-      }
-      audio.src = article.audioUrl;
-      const resumeAt = startAt ?? loadProgress(article.id);
-      if (resumeAt > 0) seekWhenReady(audio, resumeAt);
-      setIsBuffering(true);
-      audio.play().catch(console.error);
+    engine.playEpisode(article, startAt);
+    if (currentEpisode?.id !== article.id) {
       setCurrentEpisode(article);
     }
   };
 
   const handleTogglePlay = () => {
-    const audio = audioRef.current;
-    if (!audio) return;
-    if (audio.paused) audio.play().catch(console.error);
-    else audio.pause();
+    engine.togglePlay();
   };
 
   const handleClosePlayer = () => {
-    const audio = audioRef.current;
-    if (audio) {
-      // Save first: the `pause` event is queued, and by the time it runs both
-      // the src and the episode are gone.
-      persistProgress();
-      audio.pause();
-      audio.src = '';
-    }
+    engine.stop();
     setCurrentEpisode(null);
-    setIsPlaying(false);
-    setIsBuffering(false);
   };
 
   const audioCtx: AudioCtxValue = {
-    audioRef,
+    engine,
     currentEpisode,
     isPlaying,
     isBuffering,
@@ -376,6 +361,7 @@ export default function App() {
         collections={collections}
         initialTab={manage.tab}
         initialSub={manage.sub}
+        initialUrl={manage.initialUrl}
         onClose={() => setManage(null)}
         onAddFeed={addFeed}
         onImportFeeds={importFeeds}
@@ -474,7 +460,7 @@ export default function App() {
             <Suspense fallback={null}>
               <PodcastPlayer
                 episode={currentEpisode}
-                audioRef={audioRef}
+                engine={engine}
                 isPlaying={isPlaying}
                 isBuffering={isBuffering}
                 onTogglePlay={handleTogglePlay}
@@ -572,7 +558,7 @@ export default function App() {
             <Suspense fallback={null}>
               <PodcastPlayer
                 episode={currentEpisode}
-                audioRef={audioRef}
+                engine={engine}
                 isPlaying={isPlaying}
                 isBuffering={isBuffering}
                 onTogglePlay={handleTogglePlay}

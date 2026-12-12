@@ -1,0 +1,316 @@
+import { render, screen, fireEvent, act, waitFor } from '@testing-library/react';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+
+import App from '../App';
+import FeedsPanel from '../components/FeedsPanel';
+import {
+  getNativeBridge,
+  isNativeAndroid,
+  registerNativeCallbacks,
+  type FeedOverflowNativeBridge,
+} from '../lib/nativeBridge';
+import { __resetProgressCache, loadProgress } from '../lib/playbackProgress';
+import { useStore } from '../store';
+import type { Article } from '../types';
+
+vi.mock('../lib/push', () => ({
+  ensureSubscribed: vi.fn().mockResolvedValue(undefined),
+  unsubscribeDevice: vi.fn().mockResolvedValue(undefined),
+  currentSubscription: vi.fn().mockResolvedValue(null),
+  deviceCount: vi.fn().mockResolvedValue(1),
+  pushBlocker: vi.fn().mockReturnValue('unsupported'),
+}));
+
+const ARTICLE: Article = {
+  id: 'art-1',
+  feedId: 'f1',
+  feedName: 'HN',
+  title: 'Android Bridge Article',
+  summary: '',
+  content: '<p>hello</p>',
+  link: 'https://example.com/art-1',
+  pubDate: '2026-07-25T00:00:00Z',
+  author: '',
+  audioUrl: '',
+  audioDuration: '',
+  isStarred: false,
+};
+
+function makeBridge(): FeedOverflowNativeBridge {
+  return {
+    getVersion: vi.fn(() => 1),
+    webReady: vi.fn(),
+    setCanGoBack: vi.fn(),
+    audioPlayEpisode: vi.fn(),
+    audioPlay: vi.fn(),
+    audioPause: vi.fn(),
+    audioSeek: vi.fn(),
+    audioSetSpeed: vi.fn(),
+    audioStop: vi.fn(),
+    audioRequestState: vi.fn(),
+    share: vi.fn(),
+    saveTextFile: vi.fn(),
+    openServerSettings: vi.fn(),
+  };
+}
+
+function jsonRes(body: unknown) {
+  return { ok: true, status: 200, json: () => Promise.resolve(body) } as unknown as Response;
+}
+
+function installFetch() {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/api/auth-check')) return Promise.resolve(jsonRes({ authed: true }));
+      if (url.includes('/api/starred/count')) return Promise.resolve(jsonRes({ count: 0 }));
+      if (url.includes('/api/podcast-progress')) return Promise.resolve(jsonRes({ progress: {} }));
+      if (url.includes('/api/feeds/export-opml')) {
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          text: () => Promise.resolve('<opml version="2.0"/>'),
+        } as unknown as Response);
+      }
+      if (url.includes('/api/feeds')) {
+        return Promise.resolve(jsonRes([{ id: 'f1', name: 'HN', url: 'https://hn.example/rss' }]));
+      }
+      if (url.includes('/api/today')) return Promise.resolve(jsonRes({ articles: [ARTICLE] }));
+      if (url.includes('/api/articles/') && url.includes('/content')) {
+        return Promise.resolve(jsonRes({ content: ARTICLE.content }));
+      }
+      if (url.includes('/api/articles/')) return Promise.resolve(jsonRes({ article: ARTICLE }));
+      return Promise.resolve(jsonRes({}));
+    }),
+  );
+}
+
+function panelTransform(zIndex: number): string {
+  const el = document.querySelector(`div[style*="z-index: ${zIndex}"]`) as HTMLElement | null;
+  if (!el) throw new Error(`panel z-index ${zIndex} not rendered`);
+  return el.style.transform;
+}
+
+beforeEach(() => {
+  delete window.FeedOverflowNative;
+  delete window.__foNative;
+  __resetProgressCache();
+  useStore.setState({
+    feeds: [],
+    collections: [],
+    articles: [],
+    selectedView: { type: 'today' },
+    selectedArticle: null,
+    loadingArticles: false,
+    starredCount: 0,
+    lastListView: { type: 'today' },
+  });
+});
+
+afterEach(() => {
+  delete window.FeedOverflowNative;
+  delete window.__foNative;
+  Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 1024 });
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+describe('nativeBridge detection & registration', () => {
+  it('returns null when window.FeedOverflowNative is absent or malformed', () => {
+    expect(getNativeBridge()).toBeNull();
+    expect(isNativeAndroid()).toBe(false);
+
+    (window as unknown as { FeedOverflowNative: unknown }).FeedOverflowNative = {};
+    expect(getNativeBridge()).toBeNull();
+    expect(isNativeAndroid()).toBe(false);
+  });
+
+  it('detects a valid bridge and cleans up window.__foNative safely', () => {
+    const bridge = makeBridge();
+    window.FeedOverflowNative = bridge;
+    expect(getNativeBridge()).toBe(bridge);
+    expect(isNativeAndroid()).toBe(true);
+
+    const cbs1 = {
+      onBack: vi.fn(),
+      onAudioState: vi.fn(),
+      openArticle: vi.fn(),
+      openAddFeed: vi.fn(),
+    };
+    const cbs2 = {
+      onBack: vi.fn(),
+      onAudioState: vi.fn(),
+      openArticle: vi.fn(),
+      openAddFeed: vi.fn(),
+    };
+
+    const cleanup1 = registerNativeCallbacks(cbs1);
+    expect(window.__foNative).toBe(cbs1);
+
+    const cleanup2 = registerNativeCallbacks(cbs2);
+    expect(window.__foNative).toBe(cbs2);
+
+    // Out-of-order cleanup must not wipe a newer registration.
+    cleanup1();
+    expect(window.__foNative).toBe(cbs2);
+
+    cleanup2();
+    expect(window.__foNative).toBeUndefined();
+  });
+});
+
+describe('App native Android bridge wiring', () => {
+  beforeEach(() => {
+    Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 375 });
+    installFetch();
+  });
+
+  it('registers callbacks, signals webReady + audioRequestState, and re-hydrates player from native state', async () => {
+    const bridge = makeBridge();
+    window.FeedOverflowNative = bridge;
+
+    render(<App />);
+
+    await waitFor(() => expect(bridge.webReady).toHaveBeenCalledOnce());
+    expect(bridge.audioRequestState).toHaveBeenCalledOnce();
+    expect(window.__foNative).toBeDefined();
+
+    // Native service reports an episode already playing on cold reopen.
+    act(() => {
+      window.__foNative!.onAudioState({
+        episode: {
+          id: 'bg-ep',
+          title: 'Background Episode',
+          feedName: 'Podcast Feed',
+          audioUrl: 'https://example.com/bg.mp3',
+          audioDuration: '25:00',
+        },
+        isPlaying: true,
+        isBuffering: false,
+        position: 180,
+        duration: 1500,
+        speed: 1.5,
+      });
+    });
+
+    expect(await screen.findByText('Background Episode')).toBeInTheDocument();
+    expect(loadProgress('bg-ep')).toBe(180);
+
+    // Native stops playback -> mini-player disappears.
+    act(() => {
+      window.__foNative!.onAudioState({
+        episode: null,
+        isPlaying: false,
+        isBuffering: false,
+        position: 0,
+        duration: 0,
+        speed: 1,
+      });
+    });
+
+    await waitFor(() => expect(screen.queryByText('Background Episode')).not.toBeInTheDocument());
+  });
+
+  it('pushes setCanGoBack and unwinds modal sub-views and mobile panels on onBack()', async () => {
+    const bridge = makeBridge();
+    window.FeedOverflowNative = bridge;
+
+    render(<App />);
+    await waitFor(() => expect(bridge.webReady).toHaveBeenCalledOnce());
+
+    // Root feeds panel: cannot go back.
+    expect(vi.mocked(bridge.setCanGoBack).mock.calls.at(-1)?.[0]).toBe(false);
+
+    // openArticle jumps straight to reader panel (depth 2).
+    await act(async () => {
+      window.__foNative!.openArticle('art-1');
+    });
+    await waitFor(() => expect(panelTransform(3)).toBe('translateX(0)'));
+    expect(vi.mocked(bridge.setCanGoBack).mock.calls.at(-1)?.[0]).toBe(true);
+
+    // openAddFeed opens ManageModal pre-filled on top of the reader.
+    act(() => {
+      window.__foNative!.openAddFeed('https://shared.example/rss');
+    });
+    const urlInput = (await screen.findByPlaceholderText(/feed\.xml/)) as HTMLInputElement;
+    expect(urlInput.value).toBe('https://shared.example/rss');
+
+    // Back #1: closes the modal (entered straight into add-feed sub-view).
+    act(() => {
+      window.__foNative!.onBack();
+    });
+    await waitFor(() => expect(screen.queryByPlaceholderText(/feed\.xml/)).not.toBeInTheDocument());
+    expect(panelTransform(3)).toBe('translateX(0)');
+
+    // Back #2: reader -> list.
+    act(() => {
+      window.__foNative!.onBack();
+    });
+    await waitFor(() => expect(panelTransform(3)).toBe('translateX(100%)'));
+    expect(panelTransform(2)).toBe('translateX(0)');
+    expect(vi.mocked(bridge.setCanGoBack).mock.calls.at(-1)?.[0]).toBe(true);
+
+    // Back #3: list -> feeds (root).
+    act(() => {
+      window.__foNative!.onBack();
+    });
+    await waitFor(() => expect(panelTransform(1)).toBe('translateX(0)'));
+    expect(vi.mocked(bridge.setCanGoBack).mock.calls.at(-1)?.[0]).toBe(false);
+  });
+
+  it('unwinds a ManageModal sub-view opened from the feeds list before closing the modal', async () => {
+    const bridge = makeBridge();
+    window.FeedOverflowNative = bridge;
+
+    render(<App />);
+    await waitFor(() => expect(bridge.webReady).toHaveBeenCalledOnce());
+
+    // Open ManageModal on the feeds tab from the sidebar toolbar.
+    fireEvent.click(screen.getByTitle('管理订阅源与合集'));
+    fireEvent.click(await screen.findByRole('button', { name: /添加订阅源/ }));
+    expect(await screen.findByPlaceholderText(/feed\.xml/)).toBeInTheDocument();
+    expect(vi.mocked(bridge.setCanGoBack).mock.calls.at(-1)?.[0]).toBe(true);
+
+    // First back unwinds add-feed back to the ManageModal tabs.
+    act(() => {
+      window.__foNative!.onBack();
+    });
+    await waitFor(() => expect(screen.queryByPlaceholderText(/feed\.xml/)).not.toBeInTheDocument());
+    expect(screen.getByRole('button', { name: '合集' })).toBeInTheDocument();
+    expect(vi.mocked(bridge.setCanGoBack).mock.calls.at(-1)?.[0]).toBe(true);
+
+    // Second back closes ManageModal and returns canGoBack to false at root.
+    act(() => {
+      window.__foNative!.onBack();
+    });
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: '合集' })).not.toBeInTheDocument(),
+    );
+    expect(vi.mocked(bridge.setCanGoBack).mock.calls.at(-1)?.[0]).toBe(false);
+  });
+
+  it('exports OPML through bridge.saveTextFile when running in Android WebView', async () => {
+    const bridge = makeBridge();
+    window.FeedOverflowNative = bridge;
+
+    render(
+      <FeedsPanel
+        feeds={[{ id: '1', name: 'HN', url: 'https://hn.example/rss' }]}
+        onDelete={vi.fn()}
+        onUpdate={vi.fn()}
+        onAdd={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(screen.getByText('导出 OPML'));
+
+    await waitFor(() =>
+      expect(bridge.saveTextFile).toHaveBeenCalledWith(
+        'feedoverflow.opml',
+        'text/x-opml+xml',
+        '<opml version="2.0"/>',
+      ),
+    );
+  });
+});

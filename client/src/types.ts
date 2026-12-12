@@ -1,4 +1,5 @@
 // Shared client types. `Feed` / `Article` mirror the server's `server/types.ts`.
+import type { AudioEngine } from './lib/audioEngine';
 
 export interface Feed {
   id: string;
@@ -149,7 +150,7 @@ export type ListMode = 'latest' | 'digest';
 
 // Value carried by AudioContext (audio player wiring owned by App).
 export interface AudioCtxValue {
-  audioRef: React.RefObject<HTMLAudioElement>;
+  engine: AudioEngine;
   currentEpisode: Article | null;
   isPlaying: boolean;
   isBuffering: boolean;

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.FeedOverflow" parent="Theme.AppCompat.Light.NoActionBar">
+        <item name="colorPrimary">@color/accent</item>
+        <item name="colorPrimaryDark">@color/bg_paper</item>
+        <item name="colorAccent">@color/accent</item>
+        <item name="android:windowBackground">@color/bg_paper</item>
+        <item name="android:statusBarColor">@color/bg_paper</item>
+        <item name="android:navigationBarColor">@color/bg_paper</item>
+        <item name="android:windowLightStatusBar">true</item>
+    </style>
+</resources>

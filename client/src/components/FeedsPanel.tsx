@@ -17,6 +17,7 @@ import { useState, useEffect, useRef, type CSSProperties } from 'react';
 
 import { faviconDomain } from '../faviconDomain';
 import { useIsMobile } from '../hooks/useIsMobile';
+import { getNativeBridge } from '../lib/nativeBridge';
 import {
   currentSubscription,
   deviceCount,
@@ -358,6 +359,11 @@ export default function FeedsPanel({ feeds, onDelete, onUpdate, onAdd }: FeedsPa
 async function downloadOPML(): Promise<void> {
   const r = await fetch('/api/feeds/export-opml');
   if (!r.ok) throw new Error(`导出失败（HTTP ${r.status}）`);
+  const bridge = getNativeBridge();
+  if (bridge) {
+    bridge.saveTextFile('feedoverflow.opml', 'text/x-opml+xml', await r.text());
+    return;
+  }
   const url = URL.createObjectURL(await r.blob());
   const a = document.createElement('a');
   a.href = url;

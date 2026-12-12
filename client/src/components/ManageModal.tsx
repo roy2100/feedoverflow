@@ -1,5 +1,5 @@
 import { X, ArrowLeft } from 'lucide-react';
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 
 import type { Collection, CollectionRule, Feed, FeedPatch } from '../types';
 import AddFeedPanel from './AddFeedPanel';
@@ -19,7 +19,7 @@ import ModalOverlay from './ModalOverlay';
 export type ManageTab = 'feeds' | 'collections';
 
 /** The one-level-deep view a tab can push. `''` as a collection id means "new". */
-type Sub = { kind: 'add-feed' } | { kind: 'collection'; id: string };
+type Sub = { kind: 'add-feed'; initialUrl?: string } | { kind: 'collection'; id: string };
 
 interface ManageModalProps {
   feeds: Feed[];
@@ -27,6 +27,8 @@ interface ManageModalProps {
   initialTab?: ManageTab;
   /** Entry straight into a sub-view — the toolbar's + opens the add form directly. */
   initialSub?: 'add-feed';
+  /** Pre-filled feed URL (e.g. from Android ACTION_SEND share intent). */
+  initialUrl?: string;
   onClose: () => void;
   onAddFeed: (input: { url: string }) => Promise<void>;
   onImportFeeds: (newFeeds: Feed[]) => void;
@@ -45,6 +47,7 @@ export default function ManageModal({
   collections,
   initialTab = 'feeds',
   initialSub,
+  initialUrl,
   onClose,
   onAddFeed,
   onImportFeeds,
@@ -55,12 +58,20 @@ export default function ManageModal({
   onDeleteCollection,
 }: ManageModalProps) {
   const [tab, setTab] = useState<ManageTab>(initialTab);
-  const [sub, setSub] = useState<Sub | null>(initialSub ? { kind: initialSub } : null);
+  const [sub, setSub] = useState<Sub | null>(initialSub ? { kind: initialSub, initialUrl } : null);
   // True while the sub-view on screen is the one the modal *opened into*. Backing
   // out of that one closes the modal: the list behind it is not where the user
   // came from, and making a mis-clicked + take two Escapes to dismiss is worse
   // than skipping a list they never asked for.
   const [subIsEntry, setSubIsEntry] = useState(!!initialSub);
+
+  useEffect(() => {
+    if (initialUrl !== undefined) {
+      setTab('feeds');
+      setSub({ kind: 'add-feed', initialUrl });
+      setSubIsEntry(true);
+    }
+  }, [initialUrl]);
 
   const openSub = (next: Sub) => {
     setSub(next);
@@ -223,7 +234,12 @@ export default function ManageModal({
         </div>
 
         {sub?.kind === 'add-feed' ? (
-          <AddFeedPanel onAdd={onAddFeed} onImport={onImportFeeds} onDone={back} />
+          <AddFeedPanel
+            initialUrl={sub.initialUrl}
+            onAdd={onAddFeed}
+            onImport={onImportFeeds}
+            onDone={back}
+          />
         ) : sub?.kind === 'collection' ? (
           <CollectionEditor
             key={sub.id}
