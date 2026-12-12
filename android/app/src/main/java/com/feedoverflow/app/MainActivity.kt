@@ -192,6 +192,7 @@ class MainActivity : AppCompatActivity(), NativeBridge.Listener {
         nativeBridge = NativeBridge(this)
 
         createAndAttachWebView()
+        requestHighRefreshRate()
         handleIncomingIntent(intent)
         loadServerUrl()
     }
@@ -204,11 +205,45 @@ class MainActivity : AppCompatActivity(), NativeBridge.Listener {
     override fun onResume() {
         super.onResume()
         isActivityResumed = true
+        requestHighRefreshRate()
         mediaController?.let { controller ->
             if (isWebReady) {
                 pushAudioState(controller)
             }
             syncAudioUiTicker(controller)
+        }
+    }
+
+    /**
+     * Opts the window into the display's highest refresh rate at the current resolution.
+     * OEM schedulers (OriginOS, HyperOS, ColorOS) otherwise cap unlisted WebView apps to 60Hz
+     * while whitelisting Chrome/PWAs at 90/120Hz. Android intersects this preference with the
+     * user's system peak refresh-rate cap automatically.
+     */
+    private fun requestHighRefreshRate() {
+        val activeDisplay = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            display
+        } else {
+            @Suppress("DEPRECATION")
+            windowManager.defaultDisplay
+        } ?: return
+
+        val currentMode = activeDisplay.mode
+        val highestMode = activeDisplay.supportedModes
+            .filter {
+                it.physicalWidth == currentMode.physicalWidth &&
+                    it.physicalHeight == currentMode.physicalHeight
+            }
+            .maxByOrNull { it.refreshRate }
+            ?: return
+
+        val attrs = window.attributes
+        if (attrs.preferredDisplayModeId != highestMode.modeId ||
+            attrs.preferredRefreshRate != highestMode.refreshRate
+        ) {
+            attrs.preferredDisplayModeId = highestMode.modeId
+            attrs.preferredRefreshRate = highestMode.refreshRate
+            window.attributes = attrs
         }
     }
 
