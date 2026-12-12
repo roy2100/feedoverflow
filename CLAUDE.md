@@ -363,6 +363,7 @@ language, drop stale/redundant chrome.
 | GET | `/api/auth-check` | whether the request is authed |
 | GET | `/api/push/key` | VAPID public key (generated on first call) + device count |
 | POST | `/api/push/subscribe` `/api/push/unsubscribe` | register/drop this device's push endpoint |
+| GET | `/api/notifications/since` | read-only pull notifications (`?after=<ms>`) for push-enabled active feeds (Android shell); ≤3/feed, ≤15 total, 24h max lookback |
 | GET\|PATCH | `/api/llm/config` | translation endpoint/model/`enabled` + whether a key is stored (`key_set`; the key itself is never returned) |
 | POST | `/api/llm/config/test` | translate one fixed string through the stored config |
 

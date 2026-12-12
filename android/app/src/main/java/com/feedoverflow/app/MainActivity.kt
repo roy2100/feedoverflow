@@ -12,6 +12,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.Message
+import android.os.SystemClock
 import android.text.InputType
 import android.view.View
 import android.view.ViewGroup
@@ -66,6 +67,7 @@ class MainActivity : AppCompatActivity(), NativeBridge.Listener {
     private var isWebReady = false
     private var isActivityResumed = false
     private var notificationPermissionRequested = false
+    private var pendingEnableNativePush = false
 
     private var pendingOpenArticleId: String? = null
     private var pendingOpenAddFeedUrl: String? = null
@@ -83,9 +85,16 @@ class MainActivity : AppCompatActivity(), NativeBridge.Listener {
             val controller = mediaController ?: return
             if (!isActivityResumed) return
             pushAudioState(controller)
-            if (controller.isPlaying || controller.playbackState == Player.STATE_BUFFERING) {
+            if (shouldTickAudioUi(controller)) {
                 mainHandler.postDelayed(this, AUDIO_UI_TICK_MS)
             }
+        }
+    }
+
+    private val mediaControllerListener = object : MediaController.Listener {
+        override fun onExtrasChanged(controller: MediaController, extras: Bundle) {
+            pushAudioState(controller)
+            syncAudioUiTicker(controller)
         }
     }
 
@@ -151,8 +160,17 @@ class MainActivity : AppCompatActivity(), NativeBridge.Listener {
 
     private val notificationPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission(),
-    ) {
-        // Playback continues either way; permission only governs notification shade visibility.
+    ) { granted ->
+        if (pendingEnableNativePush) {
+            pendingEnableNativePush = false
+            if (granted) {
+                NotificationScheduler.enable(this)
+                notifyNativePushState(true, null)
+            } else {
+                NotificationScheduler.disable(this)
+                notifyNativePushState(false, getString(R.string.notification_permission_denied))
+            }
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -193,6 +211,7 @@ class MainActivity : AppCompatActivity(), NativeBridge.Listener {
 
         createAndAttachWebView()
         requestHighRefreshRate()
+        NotificationScheduler.ensureScheduledIfEnabled(this)
         handleIncomingIntent(intent)
         loadServerUrl()
     }
@@ -205,6 +224,7 @@ class MainActivity : AppCompatActivity(), NativeBridge.Listener {
     override fun onResume() {
         super.onResume()
         isActivityResumed = true
+        AppVisibility.isForeground = true
         requestHighRefreshRate()
         mediaController?.let { controller ->
             if (isWebReady) {
@@ -249,6 +269,7 @@ class MainActivity : AppCompatActivity(), NativeBridge.Listener {
 
     override fun onPause() {
         isActivityResumed = false
+        AppVisibility.isForeground = false
         stopAudioUiTicker()
         CookieManager.getInstance().flush()
         super.onPause()
@@ -531,7 +552,9 @@ class MainActivity : AppCompatActivity(), NativeBridge.Listener {
             this,
             ComponentName(this, PodcastPlaybackService::class.java),
         )
-        val future = MediaController.Builder(this, sessionToken).buildAsync()
+        val future = MediaController.Builder(this, sessionToken)
+            .setListener(mediaControllerListener)
+            .buildAsync()
         controllerFuture = future
         future.addListener(
             {
@@ -576,12 +599,19 @@ class MainActivity : AppCompatActivity(), NativeBridge.Listener {
         }
     }
 
+    private fun shouldTickAudioUi(controller: MediaController): Boolean {
+        if (controller.isPlaying || controller.playbackState == Player.STATE_BUFFERING) {
+            return true
+        }
+        val mode = SleepTimerMode.fromWire(
+            controller.sessionExtras.getString(PodcastPlaybackService.EXTRA_SLEEP_TIMER_MODE),
+        )
+        return mode == SleepTimerMode.DURATION
+    }
+
     private fun syncAudioUiTicker(controller: MediaController) {
         stopAudioUiTicker()
-        if (
-            isActivityResumed &&
-            (controller.isPlaying || controller.playbackState == Player.STATE_BUFFERING)
-        ) {
+        if (isActivityResumed && shouldTickAudioUi(controller)) {
             mainHandler.postDelayed(audioUiTicker, AUDIO_UI_TICK_MS)
         }
     }
@@ -603,6 +633,18 @@ class MainActivity : AppCompatActivity(), NativeBridge.Listener {
         val durationSec = if (rawDuration == C.TIME_UNSET || rawDuration < 0L) 0.0 else rawDuration / 1000.0
         val speed = controller.playbackParameters.speed.toDouble()
             .takeIf { it.isFinite() && it > 0.0 } ?: 1.0
+        val extras = controller.sessionExtras
+        val skipSilence = if (extras.containsKey(PodcastPlaybackService.EXTRA_SKIP_SILENCE)) {
+            extras.getBoolean(PodcastPlaybackService.EXTRA_SKIP_SILENCE, false)
+        } else {
+            PodcastPrefs.isSkipSilenceEnabled(this)
+        }
+        val sleepMode = SleepTimerMode.fromWire(
+            extras.getString(PodcastPlaybackService.EXTRA_SLEEP_TIMER_MODE),
+        )
+        val sleepEndElapsedMs = extras.getLong(PodcastPlaybackService.EXTRA_SLEEP_TIMER_END_ELAPSED_MS, 0L)
+        val sleepState = SleepTimerState(sleepMode, sleepEndElapsedMs)
+        val sleepRemainingSec = sleepState.remainingSeconds(SystemClock.elapsedRealtime())
 
         val payload = JSONObject().apply {
             put("episode", episode?.toJson() ?: JSONObject.NULL)
@@ -612,8 +654,16 @@ class MainActivity : AppCompatActivity(), NativeBridge.Listener {
             put("duration", durationSec)
             put("speed", speed)
             put("ended", controller.playbackState == Player.STATE_ENDED)
+            put("skipSilence", skipSilence)
+            put("sleepTimerMode", sleepMode.wireValue)
+            put("sleepTimerRemainingSec", sleepRemainingSec)
         }
         evalJs("window.__foNative?.onAudioState($payload)")
+    }
+
+    private fun notifyNativePushState(enabled: Boolean, errorMessage: String?) {
+        val errorArg = if (errorMessage.isNullOrBlank()) "undefined" else JSONObject.quote(errorMessage)
+        evalJs("window.__foNative?.onNativePushState?.($enabled, $errorArg)")
     }
 
     private fun maybeRequestNotificationPermission() {
@@ -740,6 +790,25 @@ class MainActivity : AppCompatActivity(), NativeBridge.Listener {
         }
     }
 
+    override fun onAudioSetSkipSilence(enabled: Boolean) {
+        PodcastPrefs.setSkipSilenceEnabled(this, enabled)
+        val args = Bundle().apply {
+            putBoolean(PodcastPlaybackService.ARG_SKIP_SILENCE, enabled)
+        }
+        withMediaController { controller ->
+            controller.sendCustomCommand(PodcastPlaybackService.SESSION_CMD_SET_SKIP_SILENCE, args)
+        }
+    }
+
+    override fun onAudioSetSleepTimer(minutes: Int) {
+        val args = Bundle().apply {
+            putInt(PodcastPlaybackService.ARG_SLEEP_TIMER_MINUTES, minutes)
+        }
+        withMediaController { controller ->
+            controller.sendCustomCommand(PodcastPlaybackService.SESSION_CMD_SET_SLEEP_TIMER, args)
+        }
+    }
+
     override fun onAudioStop() {
         withMediaController { controller ->
             controller.sendCustomCommand(PodcastPlaybackService.SESSION_CMD_STOP_AND_CLEAR, Bundle.EMPTY)
@@ -751,6 +820,34 @@ class MainActivity : AppCompatActivity(), NativeBridge.Listener {
             pushAudioState(controller, force = true)
             syncAudioUiTicker(controller)
         }
+    }
+
+    override fun isNativePushEnabled(): Boolean {
+        return NativePushPrefs.isEnabled(applicationContext)
+    }
+
+    override fun onSetNativePushEnabled(enabled: Boolean) {
+        if (!enabled) {
+            pendingEnableNativePush = false
+            NotificationScheduler.disable(this)
+            notifyNativePushState(false, null)
+            return
+        }
+
+        if (
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.POST_NOTIFICATIONS,
+            ) != PackageManager.PERMISSION_GRANTED
+        ) {
+            pendingEnableNativePush = true
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            return
+        }
+
+        NotificationScheduler.enable(this)
+        notifyNativePushState(true, null)
     }
 
     override fun onShare(title: String, url: String) {

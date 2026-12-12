@@ -9,12 +9,16 @@
 //     iOS and Safari on macOS enforce this), so ensureSubscribed() is only ever
 //     called straight out of a click handler.
 
+import { getNativeBridge, hasNativePushBridge, subscribeNativePushState } from './nativeBridge';
+
 const API = '/api';
+const NATIVE_PUSH_TIMEOUT_MS = 60_000;
 
 /** Why push can't be turned on here, or null when it can. */
 export type PushBlocker = 'unsupported' | 'needs-install';
 
 export function pushBlocker(): PushBlocker | null {
+  if (hasNativePushBridge()) return null;
   const hasAPI =
     'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
   if (hasAPI) return null;
@@ -46,6 +50,10 @@ function swReady(): Promise<ServiceWorkerRegistration | null> {
 
 /** The active subscription for this device, or null if it isn't subscribed. */
 export async function currentSubscription(): Promise<PushSubscription | null> {
+  if (hasNativePushBridge()) {
+    const enabled = getNativeBridge()?.getNativePushEnabled?.() === true;
+    return enabled ? ({ endpoint: 'native://android' } as PushSubscription) : null;
+  }
   if (pushBlocker()) return null;
   const reg = await swReady();
   return reg ? reg.pushManager.getSubscription() : null;
@@ -53,6 +61,7 @@ export async function currentSubscription(): Promise<PushSubscription | null> {
 
 /** How many devices the server currently has registered. */
 export async function deviceCount(): Promise<number | null> {
+  if (hasNativePushBridge()) return null;
   try {
     const r = await fetch(`${API}/push/key`);
     if (!r.ok) return null;
@@ -71,6 +80,25 @@ export async function deviceCount(): Promise<number | null> {
  * Throws with a user-facing message — callers surface it directly.
  */
 export async function ensureSubscribed(): Promise<void> {
+  if (hasNativePushBridge()) {
+    const bridge = getNativeBridge()!;
+    if (bridge.getNativePushEnabled?.() === true) return;
+    await new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        unsub();
+        reject(new Error('等待通知权限超时，请重试'));
+      }, NATIVE_PUSH_TIMEOUT_MS);
+      const unsub = subscribeNativePushState((enabled, error) => {
+        clearTimeout(timer);
+        unsub();
+        if (enabled) resolve();
+        else reject(new Error(error || '开启通知失败'));
+      });
+      bridge.setNativePushEnabled?.(true);
+    });
+    return;
+  }
+
   const blocker = pushBlocker();
   if (blocker === 'needs-install') {
     throw new Error('请先将本站添加到主屏幕，再开启推送');
@@ -116,6 +144,10 @@ export async function ensureSubscribed(): Promise<void> {
  * changing a setting that is global.
  */
 export async function unsubscribeDevice(): Promise<void> {
+  if (hasNativePushBridge()) {
+    getNativeBridge()?.setNativePushEnabled?.(false);
+    return;
+  }
   const sub = await currentSubscription();
   if (!sub) return;
   await fetch(`${API}/push/unsubscribe`, {

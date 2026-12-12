@@ -43,8 +43,12 @@ function makeBridge() {
     audioPause: vi.fn(),
     audioSeek: vi.fn(),
     audioSetSpeed: vi.fn(),
+    audioSetSkipSilence: vi.fn(),
+    audioSetSleepTimer: vi.fn(),
     audioStop: vi.fn(),
     audioRequestState: vi.fn(),
+    getNativePushEnabled: vi.fn(() => false),
+    setNativePushEnabled: vi.fn(),
     share: vi.fn(),
     saveTextFile: vi.fn(),
     openServerSettings: vi.fn(),
@@ -180,6 +184,9 @@ describe('HtmlAudioEngine', () => {
       currentTime: 0,
       duration: 0,
       speed: 1,
+      skipSilence: false,
+      sleepTimerMode: 'off',
+      sleepTimerRemainingSec: 0,
     });
 
     engine.destroy();
@@ -281,6 +288,9 @@ describe('NativeAudioEngine', () => {
       currentTime: 320,
       duration: 2400,
       speed: 1.5,
+      skipSilence: false,
+      sleepTimerMode: 'off',
+      sleepTimerRemainingSec: 0,
     });
     expect(loadProgress('ep-9')).toBe(320);
     expect(fetchMock).not.toHaveBeenCalled();
@@ -322,10 +332,13 @@ describe('NativeAudioEngine', () => {
       currentTime: 0,
       duration: 0,
       speed: 1,
+      skipSilence: false,
+      sleepTimerMode: 'off',
+      sleepTimerRemainingSec: 0,
     });
   });
 
-  it('forwards play/pause/seek/setSpeed/stop directly to the native bridge', () => {
+  it('forwards play/pause/seek/setSpeed/skipSilence/sleepTimer/stop to the native bridge', () => {
     const bridge = makeBridge();
     const engine = new NativeAudioEngine(bridge);
 
@@ -342,8 +355,55 @@ describe('NativeAudioEngine', () => {
     expect(bridge.audioSetSpeed).toHaveBeenCalledWith(2);
     expect(engine.getSnapshot().speed).toBe(2);
 
+    engine.setSkipSilence(true);
+    expect(bridge.audioSetSkipSilence).toHaveBeenCalledWith(true);
+    expect(engine.getSnapshot().skipSilence).toBe(true);
+
+    engine.setSleepTimer(30);
+    expect(bridge.audioSetSleepTimer).toHaveBeenCalledWith(30);
+    expect(engine.getSnapshot().sleepTimerMode).toBe('duration');
+    expect(engine.getSnapshot().sleepTimerRemainingSec).toBe(1800);
+
+    engine.setSleepTimer(-1);
+    expect(bridge.audioSetSleepTimer).toHaveBeenCalledWith(-1);
+    expect(engine.getSnapshot().sleepTimerMode).toBe('end_of_episode');
+    expect(engine.getSnapshot().sleepTimerRemainingSec).toBe(0);
+
     engine.stop();
     expect(bridge.audioStop).toHaveBeenCalledOnce();
+    // Skip-silence preference persists across stop while sleep timer clears.
+    expect(engine.getSnapshot().skipSilence).toBe(true);
+    expect(engine.getSnapshot().sleepTimerMode).toBe('off');
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('syncs skipSilence and sleep timer countdown from native state pushes', () => {
+    const bridge = makeBridge();
+    const engine = new NativeAudioEngine(bridge);
+
+    engine.applyNativeState(
+      {
+        episode: {
+          id: EP1.id,
+          title: 'Episode & One',
+          feedName: EP1.feedName,
+          audioUrl: EP1.audioUrl,
+          audioDuration: EP1.audioDuration,
+        },
+        isPlaying: true,
+        isBuffering: false,
+        position: 45,
+        duration: 1800,
+        speed: 1,
+        skipSilence: true,
+        sleepTimerMode: 'duration',
+        sleepTimerRemainingSec: 720,
+      },
+      () => {},
+    );
+
+    expect(engine.getSnapshot().skipSilence).toBe(true);
+    expect(engine.getSnapshot().sleepTimerMode).toBe('duration');
+    expect(engine.getSnapshot().sleepTimerRemainingSec).toBe(720);
   });
 });

@@ -46,8 +46,12 @@ function makeBridge(): FeedOverflowNativeBridge {
     audioPause: vi.fn(),
     audioSeek: vi.fn(),
     audioSetSpeed: vi.fn(),
+    audioSetSkipSilence: vi.fn(),
+    audioSetSleepTimer: vi.fn(),
     audioStop: vi.fn(),
     audioRequestState: vi.fn(),
+    getNativePushEnabled: vi.fn(() => false),
+    setNativePushEnabled: vi.fn(),
     share: vi.fn(),
     saveTextFile: vi.fn(),
     openServerSettings: vi.fn(),
@@ -196,6 +200,17 @@ describe('App native Android bridge wiring', () => {
 
     expect(await screen.findByText('Background Episode')).toBeInTheDocument();
     expect(loadProgress('bg-ep')).toBe(180);
+
+    // Native-only skip-silence and sleep-timer controls work in PodcastPlayer.
+    fireEvent.click(screen.getByText('跳过静音'));
+    expect(bridge.audioSetSkipSilence).toHaveBeenCalledWith(true);
+
+    fireEvent.click(screen.getByText('定时'));
+    expect(bridge.audioSetSleepTimer).toHaveBeenCalledWith(15);
+    expect(screen.getByText('15分')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByText('15分'));
+    expect(bridge.audioSetSleepTimer).toHaveBeenCalledWith(30);
 
     // Native stops playback -> mini-player disappears.
     act(() => {

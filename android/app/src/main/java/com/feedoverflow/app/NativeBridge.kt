@@ -20,8 +20,12 @@ class NativeBridge(
         fun onAudioPause()
         fun onAudioSeek(seconds: Double)
         fun onAudioSetSpeed(speed: Double)
+        fun onAudioSetSkipSilence(enabled: Boolean)
+        fun onAudioSetSleepTimer(minutes: Int)
         fun onAudioStop()
         fun onAudioRequestState()
+        fun isNativePushEnabled(): Boolean
+        fun onSetNativePushEnabled(enabled: Boolean)
         fun onShare(title: String, url: String)
         fun onSaveTextFile(filename: String, mimeType: String, content: String)
         fun onOpenServerSettings()
@@ -71,6 +75,16 @@ class NativeBridge(
     }
 
     @JavascriptInterface
+    fun audioSetSkipSilence(enabled: Boolean) {
+        mainHandler.post { listener.onAudioSetSkipSilence(enabled) }
+    }
+
+    @JavascriptInterface
+    fun audioSetSleepTimer(minutes: Int) {
+        mainHandler.post { listener.onAudioSetSleepTimer(minutes) }
+    }
+
+    @JavascriptInterface
     fun audioStop() {
         mainHandler.post { listener.onAudioStop() }
     }
@@ -78,6 +92,16 @@ class NativeBridge(
     @JavascriptInterface
     fun audioRequestState() {
         mainHandler.post { listener.onAudioRequestState() }
+    }
+
+    @JavascriptInterface
+    fun getNativePushEnabled(): Boolean {
+        return listener.isNativePushEnabled()
+    }
+
+    @JavascriptInterface
+    fun setNativePushEnabled(enabled: Boolean) {
+        mainHandler.post { listener.onSetNativePushEnabled(enabled) }
     }
 
     @JavascriptInterface

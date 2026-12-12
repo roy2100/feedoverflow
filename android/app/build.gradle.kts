@@ -81,9 +81,12 @@ dependencies {
     implementation(libs.androidx.browser)
     implementation(libs.androidx.media3.exoplayer)
     implementation(libs.androidx.media3.session)
+    implementation(libs.androidx.media3.database)
     implementation(libs.androidx.media3.datasource.okhttp)
     implementation(libs.androidx.media3.common)
+    implementation(libs.androidx.work.runtime.ktx)
     implementation(libs.okhttp)
 
     testImplementation(libs.junit)
+    testImplementation(libs.org.json)
 }

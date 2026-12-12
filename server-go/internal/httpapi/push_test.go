@@ -2,10 +2,12 @@ package httpapi
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"strings"
 	"testing"
+	"time"
 
 	"rss-reader/server-go/internal/model"
 	"rss-reader/server-go/internal/push"
@@ -188,5 +190,64 @@ func TestGetArticleByID(t *testing.T) {
 	// A stale notification (or an article the size cap trimmed) must 404, not 500.
 	if rec = do(h, "GET", "/api/articles/gone", "", nil); rec.Code != 404 {
 		t.Fatalf("missing article: want 404, got %d", rec.Code)
+	}
+}
+
+func TestGetNotificationsSince(t *testing.T) {
+	s := newFeedsServer(t, fakeParse("F"))
+	h := s.NewLocalRouter()
+	now := time.Now().UnixMilli()
+
+	if _, err := s.DB.Writer().Exec(
+		`INSERT INTO feeds (id, name, url, push_enabled) VALUES
+		 ('f1', 'Enabled', 'https://e/rss', 1),
+		 ('f2', 'Disabled', 'https://d/rss', 0)`,
+	); err != nil {
+		t.Fatal(err)
+	}
+	// One very old item (>24h ago), one recent item, one future item, one from disabled feed.
+	if _, err := s.DB.Writer().Exec(
+		`INSERT INTO article_states (article_id, feed_id, feed_name, title, title_zh, link, pub_date, pub_ts) VALUES
+		 ('stale', 'f1', 'Enabled', 'Stale', '', 'https://e/0', '', ?),
+		 ('fresh', 'f1', 'Enabled', 'Fresh', '新鲜文章', 'https://e/1', '', ?),
+		 ('future', 'f1', 'Enabled', 'Future', '', 'https://e/2', '', ?),
+		 ('muted', 'f2', 'Disabled', 'Muted', '', 'https://d/1', '', ?)`,
+		now-48*time.Hour.Milliseconds(),
+		now-5*time.Minute.Milliseconds(),
+		now+time.Hour.Milliseconds(),
+		now-2*time.Minute.Milliseconds(),
+	); err != nil {
+		t.Fatal(err)
+	}
+
+	type respShape struct {
+		Items      []store.NotificationItem `json:"items"`
+		ServerTime int64                    `json:"serverTime"`
+	}
+
+	// Missing `after` returns empty items + serverTime for initial watermark seeding.
+	rec := do(h, "GET", "/api/notifications/since", "", nil)
+	if rec.Code != 200 {
+		t.Fatalf("seed call: got %d", rec.Code)
+	}
+	var seed respShape
+	if err := json.Unmarshal(rec.Body.Bytes(), &seed); err != nil {
+		t.Fatal(err)
+	}
+	if len(seed.Items) != 0 || seed.ServerTime <= 0 {
+		t.Fatalf("seed response: %+v", seed)
+	}
+
+	// An ancient `after` is clamped to 24h so stale articles are never replayed.
+	rec = do(h, "GET", fmt.Sprintf("/api/notifications/since?after=%d", now-72*time.Hour.Milliseconds()), "", nil)
+	if rec.Code != 200 {
+		t.Fatalf("poll call: got %d", rec.Code)
+	}
+	var got respShape
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Items) != 1 || got.Items[0].ID != "fresh" || got.Items[0].TitleZh != "新鲜文章" {
+		t.Fatalf("unexpected items: %+v", got.Items)
 	}
 }

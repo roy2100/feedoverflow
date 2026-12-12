@@ -2,7 +2,9 @@
 // Versioned (`getVersion() === 1`) and JSON-serialized where structured payloads cross
 // `@JavascriptInterface`. Outside the Android shell, `getNativeBridge()` returns `null`
 // and the web app runs its standard desktop / iOS PWA code paths untouched.
-// Rationale: docs/plan-android-thin-client.md.
+// Rationale: docs/plan-android-thin-client.md, docs/plan-android-podcast-and-push.md.
+
+export type SleepTimerMode = 'off' | 'duration' | 'end_of_episode';
 
 export interface FeedOverflowNativeBridge {
   getVersion(): number; // 1
@@ -15,8 +17,15 @@ export interface FeedOverflowNativeBridge {
   audioPause(): void;
   audioSeek(seconds: number): void;
   audioSetSpeed(speed: number): void;
+  /** Optional for backward compatibility with older APK builds. */
+  audioSetSkipSilence?(enabled: boolean): void;
+  /** Optional: 0 = off, -1 = end of episode, >0 = minutes. */
+  audioSetSleepTimer?(minutes: number): void;
   audioStop(): void;
   audioRequestState(): void;
+  /** Optional native WorkManager notification poller controls. */
+  getNativePushEnabled?(): boolean;
+  setNativePushEnabled?(enabled: boolean): void;
   share(title: string, url: string): void;
   saveTextFile(filename: string, mimeType: string, content: string): void;
   openServerSettings(): void;
@@ -38,6 +47,9 @@ export interface NativeAudioState {
   duration: number;
   speed: number;
   ended?: boolean;
+  skipSilence?: boolean;
+  sleepTimerMode?: SleepTimerMode;
+  sleepTimerRemainingSec?: number;
 }
 
 export interface FeedOverflowNativeCallbacks {
@@ -45,6 +57,7 @@ export interface FeedOverflowNativeCallbacks {
   onAudioState(state: NativeAudioState): void;
   openArticle(articleId: string): void;
   openAddFeed(url: string): void;
+  onNativePushState?(enabled: boolean, error?: string): void;
 }
 
 declare global {
@@ -67,6 +80,31 @@ export function getNativeBridge(): FeedOverflowNativeBridge | null {
 
 export function isNativeAndroid(): boolean {
   return getNativeBridge() !== null;
+}
+
+export function hasNativePushBridge(): boolean {
+  const bridge = getNativeBridge();
+  return (
+    bridge !== null &&
+    typeof bridge.getNativePushEnabled === 'function' &&
+    typeof bridge.setNativePushEnabled === 'function'
+  );
+}
+
+type NativePushStateListener = (enabled: boolean, error?: string) => void;
+const nativePushListeners = new Set<NativePushStateListener>();
+
+export function subscribeNativePushState(listener: NativePushStateListener): () => void {
+  nativePushListeners.add(listener);
+  return () => {
+    nativePushListeners.delete(listener);
+  };
+}
+
+export function notifyNativePushState(enabled: boolean, error?: string): void {
+  for (const listener of nativePushListeners) {
+    listener(enabled, error);
+  }
 }
 
 export function registerNativeCallbacks(cbs: FeedOverflowNativeCallbacks): () => void {

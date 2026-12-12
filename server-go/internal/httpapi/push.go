@@ -3,10 +3,22 @@ package httpapi
 import (
 	"encoding/json"
 	"net/http"
+	"strconv"
+	"strings"
 	"time"
 
 	"rss-reader/server-go/internal/httpx"
+	"rss-reader/server-go/internal/push"
 	"rss-reader/server-go/internal/store"
+)
+
+const (
+	// notificationMaxLookback clamps how far back GET /api/notifications/since
+	// reaches so a device returning after days offline never replays stale news.
+	notificationMaxLookback = 24 * time.Hour
+	// notificationMaxTotal bounds one pull batch across all feeds so enabling
+	// several high-volume feeds at once cannot flood the notification shade.
+	notificationMaxTotal = 15
 )
 
 // getPushKey hands the client the VAPID public key it must pass to
@@ -81,4 +93,40 @@ func (s *Server) postPushUnsubscribe(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+// getNotificationsSince serves pull-based notifications for thin clients that
+// cannot host Web Push (the Android WebView shell). It is strictly read-only
+// and never mutates feeds.last_notified_ts, which belongs to the server-side
+// Web Push poller.
+//
+// When `after` is missing, non-positive, invalid, or ahead of server time, it
+// returns an empty list with `serverTime` so a fresh client can seed its local
+// watermark without replaying historical articles.
+func (s *Server) getNotificationsSince(w http.ResponseWriter, r *http.Request) {
+	now := time.Now().UnixMilli()
+	afterRaw := strings.TrimSpace(r.URL.Query().Get("after"))
+	after, err := strconv.ParseInt(afterRaw, 10, 64)
+	if afterRaw == "" || err != nil || after <= 0 || after >= now {
+		httpx.WriteJSON(w, http.StatusOK, map[string]any{
+			"items":      []store.NotificationItem{},
+			"serverTime": now,
+		})
+		return
+	}
+	if minAfter := now - notificationMaxLookback.Milliseconds(); after < minAfter {
+		after = minAfter
+	}
+	items, err := store.PushArticlesSince(s.DB.Reader(), after, now, push.MaxPerFeed, notificationMaxTotal)
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	if items == nil {
+		items = []store.NotificationItem{}
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{
+		"items":      items,
+		"serverTime": now,
+	})
 }

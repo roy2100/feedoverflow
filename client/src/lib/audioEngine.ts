@@ -7,7 +7,12 @@
 
 import type { Article } from '../types';
 import { decodeEntities } from './decodeEntities';
-import type { FeedOverflowNativeBridge, NativeAudioState, NativeEpisode } from './nativeBridge';
+import type {
+  FeedOverflowNativeBridge,
+  NativeAudioState,
+  NativeEpisode,
+  SleepTimerMode,
+} from './nativeBridge';
 import {
   clearProgress,
   clearProgressLocally,
@@ -22,6 +27,9 @@ export interface AudioSnapshot {
   currentTime: number;
   duration: number;
   speed: number;
+  skipSilence: boolean;
+  sleepTimerMode: SleepTimerMode;
+  sleepTimerRemainingSec: number;
 }
 
 export interface AudioEngine {
@@ -31,10 +39,14 @@ export interface AudioEngine {
   togglePlay(): void;
   seek(seconds: number): void;
   setSpeed(speed: number): void;
+  setSkipSilence(enabled: boolean): void;
+  setSleepTimer(minutes: number): void;
   stop(): void;
   getSnapshot(): AudioSnapshot;
   subscribe(listener: () => void): () => void;
   readonly isNative: boolean;
+  readonly supportsSkipSilence: boolean;
+  readonly supportsSleepTimer: boolean;
   destroy(): void;
 }
 
@@ -52,6 +64,9 @@ const INITIAL_SNAPSHOT: AudioSnapshot = {
   currentTime: 0,
   duration: 0,
   speed: 1,
+  skipSilence: false,
+  sleepTimerMode: 'off',
+  sleepTimerRemainingSec: 0,
 };
 
 function snapshotsEqual(a: AudioSnapshot, b: AudioSnapshot): boolean {
@@ -60,12 +75,17 @@ function snapshotsEqual(a: AudioSnapshot, b: AudioSnapshot): boolean {
     a.isBuffering === b.isBuffering &&
     a.currentTime === b.currentTime &&
     a.duration === b.duration &&
-    a.speed === b.speed
+    a.speed === b.speed &&
+    a.skipSilence === b.skipSilence &&
+    a.sleepTimerMode === b.sleepTimerMode &&
+    a.sleepTimerRemainingSec === b.sleepTimerRemainingSec
   );
 }
 
 export class HtmlAudioEngine implements AudioEngine {
   readonly isNative = false;
+  readonly supportsSkipSilence = false;
+  readonly supportsSleepTimer = false;
   private audio: HTMLAudioElement;
   private episode: Article | null = null;
   // The resume/chapter seek still waiting for `loadedmetadata`. Kept so switching
@@ -86,6 +106,9 @@ export class HtmlAudioEngine implements AudioEngine {
       duration:
         Number.isFinite(this.audio.duration) && this.audio.duration > 0 ? this.audio.duration : 0,
       speed: this.audio.playbackRate > 0 ? this.audio.playbackRate : 1,
+      skipSilence: false,
+      sleepTimerMode: 'off',
+      sleepTimerRemainingSec: 0,
     };
     this.attach();
   }
@@ -264,6 +287,14 @@ export class HtmlAudioEngine implements AudioEngine {
     this.updateSnapshot({ speed });
   }
 
+  setSkipSilence(_enabled: boolean) {
+    // Web <audio> has no skip-silence processor; native Android only.
+  }
+
+  setSleepTimer(_minutes: number) {
+    // Background-safe sleep timer requires the native Media3 foreground service.
+  }
+
   stop() {
     // Save first: the `pause` event is queued, and by the time it runs both
     // the src and the episode are gone.
@@ -308,6 +339,8 @@ export class HtmlAudioEngine implements AudioEngine {
 
 export class NativeAudioEngine implements AudioEngine {
   readonly isNative = true;
+  readonly supportsSkipSilence: boolean;
+  readonly supportsSleepTimer: boolean;
   private bridge: FeedOverflowNativeBridge;
   private episodeId: string | null = null;
   private episodeDurationSec = 0;
@@ -317,6 +350,8 @@ export class NativeAudioEngine implements AudioEngine {
 
   constructor(bridge: FeedOverflowNativeBridge) {
     this.bridge = bridge;
+    this.supportsSkipSilence = typeof bridge.audioSetSkipSilence === 'function';
+    this.supportsSleepTimer = typeof bridge.audioSetSleepTimer === 'function';
   }
 
   private updateSnapshot(patch: Partial<AudioSnapshot>) {
@@ -395,16 +430,53 @@ export class NativeAudioEngine implements AudioEngine {
     this.bridge.audioSetSpeed(speed);
   }
 
+  setSkipSilence(enabled: boolean) {
+    if (!this.supportsSkipSilence) return;
+    this.updateSnapshot({ skipSilence: enabled });
+    this.bridge.audioSetSkipSilence?.(enabled);
+  }
+
+  setSleepTimer(minutes: number) {
+    if (!this.supportsSleepTimer) return;
+    const mode: SleepTimerMode =
+      minutes <= -1 ? 'end_of_episode' : minutes === 0 ? 'off' : 'duration';
+    const remainingSec = mode === 'duration' ? Math.max(1, Math.round(minutes)) * 60 : 0;
+    this.updateSnapshot({
+      sleepTimerMode: mode,
+      sleepTimerRemainingSec: remainingSec,
+    });
+    this.bridge.audioSetSleepTimer?.(minutes);
+  }
+
   stop() {
     this.episodeId = null;
     this.episodeDurationSec = 0;
     this.ended = false;
-    this.updateSnapshot({ ...INITIAL_SNAPSHOT });
+    this.updateSnapshot({
+      ...INITIAL_SNAPSHOT,
+      skipSilence: this.snapshot.skipSilence,
+    });
     this.bridge.audioStop();
   }
 
   applyNativeState(state: NativeAudioState, onEpisodeSync: (ep: NativeEpisode | null) => void) {
     const ep = state.episode;
+    const nextSkipSilence =
+      typeof state.skipSilence === 'boolean' ? state.skipSilence : this.snapshot.skipSilence;
+    const nextSleepMode: SleepTimerMode =
+      state.sleepTimerMode === 'duration' ||
+      state.sleepTimerMode === 'end_of_episode' ||
+      state.sleepTimerMode === 'off'
+        ? state.sleepTimerMode
+        : this.snapshot.sleepTimerMode;
+    const nextSleepRem =
+      typeof state.sleepTimerRemainingSec === 'number' &&
+      Number.isFinite(state.sleepTimerRemainingSec)
+        ? Math.max(0, Math.round(state.sleepTimerRemainingSec))
+        : nextSleepMode === 'duration'
+          ? this.snapshot.sleepTimerRemainingSec
+          : 0;
+
     if (ep) {
       this.episodeId = ep.id;
       this.episodeDurationSec = parseClock(ep.audioDuration);
@@ -420,6 +492,9 @@ export class NativeAudioEngine implements AudioEngine {
         currentTime: Number.isFinite(state.position) ? Math.max(0, state.position) : 0,
         duration: Number.isFinite(state.duration) && state.duration > 0 ? state.duration : 0,
         speed: Number.isFinite(state.speed) && state.speed > 0 ? state.speed : 1,
+        skipSilence: nextSkipSilence,
+        sleepTimerMode: nextSleepMode,
+        sleepTimerRemainingSec: nextSleepMode === 'duration' ? nextSleepRem : 0,
       });
     } else {
       if (state.ended && this.episodeId) {
@@ -428,7 +503,10 @@ export class NativeAudioEngine implements AudioEngine {
       this.episodeId = null;
       this.episodeDurationSec = 0;
       this.ended = false;
-      this.updateSnapshot({ ...INITIAL_SNAPSHOT });
+      this.updateSnapshot({
+        ...INITIAL_SNAPSHOT,
+        skipSilence: nextSkipSilence,
+      });
     }
     onEpisodeSync(ep);
   }

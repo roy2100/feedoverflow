@@ -157,6 +157,7 @@ func (s *Server) mountAPIRoutes(r chi.Router) {
 	r.Get("/api/push/key", s.getPushKey)
 	r.Post("/api/push/subscribe", s.postPushSubscribe)
 	r.Post("/api/push/unsubscribe", s.postPushUnsubscribe)
+	r.Get("/api/notifications/since", s.getNotificationsSince)
 }
 
 // cacheReady reports the warming state for the all-articles/today envelope: the

@@ -21,6 +21,7 @@ import { useIsMobile } from './hooks/useIsMobile';
 import { HtmlAudioEngine, NativeAudioEngine, type AudioEngine } from './lib/audioEngine';
 import {
   getNativeBridge,
+  notifyNativePushState,
   registerNativeCallbacks,
   type NativeAudioState,
 } from './lib/nativeBridge';
@@ -312,6 +313,7 @@ export default function App() {
       onAudioState: (state) => nativeHandlersRef.current.onAudioState(state),
       openArticle: (articleId) => nativeHandlersRef.current.openArticle(articleId),
       openAddFeed: (url) => nativeHandlersRef.current.openAddFeed(url),
+      onNativePushState: (enabled, error) => notifyNativePushState(enabled, error),
     });
   }, []);
 

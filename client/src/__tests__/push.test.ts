@@ -1,6 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { notifyNativePushState, type FeedOverflowNativeBridge } from '../lib/nativeBridge';
 import {
+  currentSubscription,
+  deviceCount,
   ensureSubscribed,
   pushBlocker,
   unsubscribeDevice,
@@ -44,6 +47,7 @@ function installPushEnv(
 }
 
 afterEach(() => {
+  delete window.FeedOverflowNative;
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
   Reflect.deleteProperty(navigator, 'serviceWorker');
@@ -165,5 +169,58 @@ describe('unsubscribeDevice', () => {
     await unsubscribeDevice();
 
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('Android native push bridge', () => {
+  function installNativePushBridge(initialEnabled = false) {
+    let enabled = initialEnabled;
+    const bridge: FeedOverflowNativeBridge = {
+      getVersion: vi.fn(() => 1),
+      webReady: vi.fn(),
+      setCanGoBack: vi.fn(),
+      audioPlayEpisode: vi.fn(),
+      audioPlay: vi.fn(),
+      audioPause: vi.fn(),
+      audioSeek: vi.fn(),
+      audioSetSpeed: vi.fn(),
+      audioStop: vi.fn(),
+      audioRequestState: vi.fn(),
+      getNativePushEnabled: vi.fn(() => enabled),
+      setNativePushEnabled: vi.fn((next: boolean) => {
+        enabled = next;
+      }),
+      share: vi.fn(),
+      saveTextFile: vi.fn(),
+      openServerSettings: vi.fn(),
+    };
+    window.FeedOverflowNative = bridge;
+    return bridge;
+  }
+
+  it('treats push as supported without Web Push APIs and routes toggle through bridge', async () => {
+    const bridge = installNativePushBridge(false);
+    expect(pushBlocker()).toBeNull();
+    expect(await currentSubscription()).toBeNull();
+    expect(await deviceCount()).toBeNull();
+
+    const subPromise = ensureSubscribed();
+    expect(bridge.setNativePushEnabled).toHaveBeenCalledWith(true);
+    notifyNativePushState(true);
+    await expect(subPromise).resolves.toBeUndefined();
+
+    expect(await currentSubscription()).not.toBeNull();
+
+    await unsubscribeDevice();
+    expect(bridge.setNativePushEnabled).toHaveBeenCalledWith(false);
+    expect(await currentSubscription()).toBeNull();
+  });
+
+  it('surfaces Android notification permission denial to the caller', async () => {
+    installNativePushBridge(false);
+
+    const subPromise = ensureSubscribed();
+    notifyNativePushState(false, '通知权限被拒绝，请在系统设置中允许后重试');
+    await expect(subPromise).rejects.toThrow('通知权限被拒绝，请在系统设置中允许后重试');
   });
 });

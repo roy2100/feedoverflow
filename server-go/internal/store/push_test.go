@@ -202,3 +202,70 @@ func TestSaveVAPIDKeysKeepsFirstPair(t *testing.T) {
 		t.Fatalf("keys: %q/%q ok=%v err=%v", pub, priv, ok, err)
 	}
 }
+
+func TestPushArticlesSince(t *testing.T) {
+	h := newTestDB(t)
+	w := h.Writer()
+	insertFeed(t, w, "f1", "Alpha", "http://a", nil)
+	insertFeed(t, w, "f2", "Beta", "http://b", nil)
+	insertFeed(t, w, "f3", "Muted", "http://m", nil)
+	insertFeed(t, w, "f4", "Archived", "http://arch", nil)
+
+	const now = int64(20_000)
+	if _, err := store.SetFeedPush(w, "f1", true, 500); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.SetFeedPush(w, "f2", true, 500); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.SetFeedPush(w, "f4", true, 500); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.Exec(`UPDATE feeds SET archived = 1 WHERE id = 'f4'`); err != nil {
+		t.Fatal(err)
+	}
+
+	// f1 has 4 articles in window -> perFeedLimit=3 keeps the newest 3 (a2,a3,a4).
+	insertArticle(t, w, af{id: "a_old", feedID: "f1", pubTs: 900})
+	insertArticle(t, w, af{id: "a1", feedID: "f1", pubTs: 1100})
+	insertArticle(t, w, af{id: "a2", feedID: "f1", pubTs: 1200})
+	insertArticle(t, w, af{id: "a3", feedID: "f1", pubTs: 1400})
+	insertArticle(t, w, af{id: "a4", feedID: "f1", pubTs: 1600})
+	insertArticle(t, w, af{id: "a_future", feedID: "f1", pubTs: 25_000})
+
+	// f2 has 1 article with a translated title.
+	insertArticle(t, w, af{id: "b1", feedID: "f2", pubTs: 1500, title: "Original"})
+	if _, err := w.Exec(`UPDATE article_states SET title_zh = '译文标题' WHERE article_id = 'b1'`); err != nil {
+		t.Fatal(err)
+	}
+
+	// Muted & archived feeds must be excluded.
+	insertArticle(t, w, af{id: "m1", feedID: "f3", pubTs: 1700})
+	insertArticle(t, w, af{id: "arch1", feedID: "f4", pubTs: 1750})
+
+	got, err := store.PushArticlesSince(h.Reader(), 1000, now, 3, 15)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := make([]string, len(got))
+	for i, it := range got {
+		ids[i] = it.ID
+	}
+	// Oldest-first among the surviving newest items.
+	eqStrings(t, ids, []string{"a2", "a3", "b1", "a4"})
+
+	if got[2].FeedName != "Beta" || got[2].Title != "Original" || got[2].TitleZh != "译文标题" {
+		t.Fatalf("translated item mismatch: %+v", got[2])
+	}
+
+	// Total limit keeps the newest items across feeds, still returned oldest-first.
+	capped, err := store.PushArticlesSince(h.Reader(), 1000, now, 3, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cappedIDs := make([]string, len(capped))
+	for i, it := range capped {
+		cappedIDs[i] = it.ID
+	}
+	eqStrings(t, cappedIDs, []string{"b1", "a4"})
+}

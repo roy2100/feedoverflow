@@ -1,11 +1,29 @@
-import { Play, Pause, X, Loader2 } from 'lucide-react';
+import { Play, Pause, X, Loader2, AudioLines, Moon } from 'lucide-react';
 import { useCallback, useSyncExternalStore } from 'react';
 
 import { useIsMobile } from '../hooks/useIsMobile';
 import { useMediaSession } from '../hooks/useMediaSession';
 import { parseClock, type AudioEngine } from '../lib/audioEngine';
 import { decodeEntities } from '../lib/decodeEntities';
+import type { SleepTimerMode } from '../lib/nativeBridge';
 import type { Article } from '../types';
+
+function nextSleepTimerMinutes(mode: SleepTimerMode, remainingSec: number): number {
+  if (mode === 'off') return 15;
+  if (mode === 'end_of_episode') return 0;
+  if (remainingSec <= 15 * 60) return 30;
+  if (remainingSec <= 30 * 60) return 60;
+  return -1;
+}
+
+function formatSleepLabel(mode: SleepTimerMode, remainingSec: number): string {
+  if (mode === 'end_of_episode') return '本集结束';
+  if (mode === 'duration') {
+    if (remainingSec < 60) return '<1分';
+    return `${Math.ceil(remainingSec / 60)}分`;
+  }
+  return '定时';
+}
 
 interface PodcastPlayerProps {
   episode: Article;
@@ -26,8 +44,11 @@ export default function PodcastPlayer({
 }: PodcastPlayerProps) {
   const subscribe = useCallback((cb: () => void) => engine.subscribe(cb), [engine]);
   const getSnapshot = useCallback(() => engine.getSnapshot(), [engine]);
-  const { currentTime, duration, speed } = useSyncExternalStore(subscribe, getSnapshot);
+  const { currentTime, duration, speed, skipSilence, sleepTimerMode, sleepTimerRemainingSec } =
+    useSyncExternalStore(subscribe, getSnapshot);
   const isMobile = useIsMobile();
+  const showNativeExtras = engine.supportsSkipSilence || engine.supportsSleepTimer;
+  const sleepActive = sleepTimerMode !== 'off';
 
   // Streaming sources often expose no `duration` on the audio element (stays 0
   // or Infinity), which would strand the seek bar at full and show 0:00. Fall
@@ -65,6 +86,14 @@ export default function PodcastPlayer({
   const cycleSpeed = () => {
     const next = speed === 1 ? 1.5 : speed === 1.5 ? 2 : 1;
     engine.setSpeed(next);
+  };
+
+  const toggleSkipSilence = () => {
+    engine.setSkipSilence(!skipSilence);
+  };
+
+  const cycleSleepTimer = () => {
+    engine.setSleepTimer(nextSleepTimerMinutes(sleepTimerMode, sleepTimerRemainingSec));
   };
 
   const fmt = (s: number) => {
@@ -210,6 +239,57 @@ export default function PodcastPlayer({
             {fmt(currentTime)}
           </span>
         </div>
+
+        {/* Row 3 (Android native only): skip silence + sleep timer */}
+        {showNativeExtras && (
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 8,
+              paddingTop: 2,
+            }}
+          >
+            {engine.supportsSkipSilence && (
+              <button
+                onClick={toggleSkipSilence}
+                title={skipSilence ? '关闭跳过静音' : '开启跳过静音'}
+                style={{
+                  ...btnStyle,
+                  gap: 4,
+                  fontSize: 'var(--text-xs)',
+                  fontWeight: 'var(--weight-medium)',
+                  color: skipSilence ? 'var(--accent)' : 'var(--text-tertiary)',
+                  background: skipSilence ? 'var(--bg-selected)' : 'none',
+                  padding: '2px 6px',
+                }}
+              >
+                <AudioLines size={12} strokeWidth={2} />
+                跳过静音
+              </button>
+            )}
+            {engine.supportsSleepTimer && (
+              <button
+                onClick={cycleSleepTimer}
+                title="睡眠定时（15分 / 30分 / 60分 / 本集结束）"
+                style={{
+                  ...btnStyle,
+                  gap: 4,
+                  fontSize: 'var(--text-xs)',
+                  fontWeight: 'var(--weight-medium)',
+                  color: sleepActive ? 'var(--accent)' : 'var(--text-tertiary)',
+                  background: sleepActive ? 'var(--bg-selected)' : 'none',
+                  padding: '2px 6px',
+                  marginLeft: 'auto',
+                }}
+              >
+                <Moon size={12} strokeWidth={2} />
+                {formatSleepLabel(sleepTimerMode, sleepTimerRemainingSec)}
+              </button>
+            )}
+          </div>
+        )}
       </div>
     );
   }
@@ -350,6 +430,46 @@ export default function PodcastPlayer({
       >
         {speed}×
       </button>
+
+      {engine.supportsSkipSilence && (
+        <button
+          onClick={toggleSkipSilence}
+          title={skipSilence ? '关闭跳过静音' : '开启跳过静音'}
+          style={{
+            ...btnStyle,
+            gap: 4,
+            fontSize: 'var(--text-xs)',
+            fontWeight: 'var(--weight-medium)',
+            color: skipSilence ? 'var(--accent)' : 'var(--text-tertiary)',
+            background: skipSilence ? 'var(--bg-selected)' : 'none',
+            padding: '4px 6px',
+          }}
+          className="hover-bg"
+        >
+          <AudioLines size={12} strokeWidth={2} />
+          跳过静音
+        </button>
+      )}
+
+      {engine.supportsSleepTimer && (
+        <button
+          onClick={cycleSleepTimer}
+          title="睡眠定时（15分 / 30分 / 60分 / 本集结束）"
+          style={{
+            ...btnStyle,
+            gap: 4,
+            fontSize: 'var(--text-xs)',
+            fontWeight: 'var(--weight-medium)',
+            color: sleepActive ? 'var(--accent)' : 'var(--text-tertiary)',
+            background: sleepActive ? 'var(--bg-selected)' : 'none',
+            padding: '4px 6px',
+          }}
+          className="hover-bg"
+        >
+          <Moon size={12} strokeWidth={2} />
+          {formatSleepLabel(sleepTimerMode, sleepTimerRemainingSec)}
+        </button>
+      )}
 
       <button
         onClick={onClose}

@@ -23,6 +23,18 @@ type NewArticle struct {
 	PubTs     int64
 }
 
+// NotificationItem is one article eligible for a pull-based client notification
+// (used by GET /api/notifications/since for the Android thin client). It never
+// selects the `content` column.
+type NotificationItem struct {
+	ID       string `json:"id"`
+	FeedID   string `json:"feedId"`
+	FeedName string `json:"feedName"`
+	Title    string `json:"title"`
+	TitleZh  string `json:"titleZh,omitempty"`
+	PubTs    int64  `json:"pubTs"`
+}
+
 // PushFeed is a feed the poller may notify for: the watermark travels with it so
 // the caller needs one query, not two.
 type PushFeed struct {
@@ -98,6 +110,67 @@ func ArticlesToNotify(r *sql.DB, feedID string, after, now int64, limit int) ([]
 		out = append(out, a)
 	}
 	return out, rows.Err()
+}
+
+// PushArticlesSince returns recent articles from active, push-enabled feeds
+// published in (after, now], capped at perFeedLimit newest per feed and
+// totalLimit overall. Results are returned oldest-first so clients posting one
+// OS notification per item end up with the newest article on top.
+func PushArticlesSince(r *sql.DB, after, now int64, perFeedLimit, totalLimit int) ([]NotificationItem, error) {
+	if perFeedLimit <= 0 || totalLimit <= 0 || after >= now {
+		return nil, nil
+	}
+	rows, err := r.Query(
+		`SELECT article_id, feed_id, feed_name, title, title_zh, pub_ts
+		 FROM (
+		   SELECT
+		     a.article_id,
+		     a.feed_id,
+		     f.name AS feed_name,
+		     a.title,
+		     COALESCE(a.title_zh, '') AS title_zh,
+		     a.pub_ts,
+		     ROW_NUMBER() OVER (PARTITION BY a.feed_id ORDER BY a.pub_ts DESC, a.article_id DESC) AS rn
+		   FROM article_states a
+		   JOIN feeds f ON f.id = a.feed_id
+		   WHERE f.push_enabled = 1
+		     AND COALESCE(f.archived, 0) = 0
+		     AND a.pub_ts > ?
+		     AND a.pub_ts <= ?
+		 )
+		 WHERE rn <= ?
+		 ORDER BY pub_ts DESC, article_id DESC
+		 LIMIT ?`,
+		after, now, perFeedLimit, totalLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var out []NotificationItem
+	for rows.Next() {
+		var item NotificationItem
+		if err := rows.Scan(
+			&item.ID,
+			&item.FeedID,
+			&item.FeedName,
+			&item.Title,
+			&item.TitleZh,
+			&item.PubTs,
+		); err != nil {
+			return nil, err
+		}
+		out = append(out, item)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	// Reverse to oldest-first so the newest article lands at the top of the stack.
+	for i, j := 0, len(out)-1; i < j; i, j = i+1, j-1 {
+		out[i], out[j] = out[j], out[i]
+	}
+	return out, nil
 }
 
 // StampNotified advances a feed's watermark. Callers pass the max pub_ts of the
