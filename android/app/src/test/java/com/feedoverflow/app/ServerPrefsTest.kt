@@ -120,4 +120,36 @@ class ServerPrefsTest {
         assertNull(ServerPrefs.extractFirstUrl("just some plain text without links"))
         assertNull(ServerPrefs.extractFirstUrl("ftp://files.example.com/feed.xml"))
     }
+
+    @Test
+    fun normalizeFeedSchemeUrl_convertsFeedRssAndPcastUris() {
+        assertEquals(
+            "https://example.com/rss.xml",
+            ServerPrefs.normalizeFeedSchemeUrl("feed://example.com/rss.xml"),
+        )
+        assertEquals(
+            "https://example.com/rss.xml",
+            ServerPrefs.normalizeFeedSchemeUrl("rss://example.com/rss.xml"),
+        )
+        assertEquals(
+            "https://podcast.example.com/feed.xml",
+            ServerPrefs.normalizeFeedSchemeUrl("pcast://podcast.example.com/feed.xml"),
+        )
+        assertEquals(
+            "https://example.com/rss.xml",
+            ServerPrefs.normalizeFeedSchemeUrl("feed:https://example.com/rss.xml"),
+        )
+        assertEquals(
+            "http://example.com/rss.xml",
+            ServerPrefs.normalizeFeedSchemeUrl("feed://http://example.com/rss.xml"),
+        )
+        assertEquals(
+            "https://example.com/feed?fmt=atom",
+            ServerPrefs.normalizeFeedSchemeUrl("RSS:https://example.com/feed?fmt=atom"),
+        )
+        assertNull(ServerPrefs.normalizeFeedSchemeUrl("https://example.com/rss.xml"))
+        assertNull(ServerPrefs.normalizeFeedSchemeUrl("feed://"))
+        assertNull(ServerPrefs.normalizeFeedSchemeUrl(""))
+        assertNull(ServerPrefs.normalizeFeedSchemeUrl(null))
+    }
 }

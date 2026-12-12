@@ -261,3 +261,18 @@ input[type='search']::-webkit-search-decoration {
   -webkit-appearance: none;
   appearance: none;
 }
+
+/* Android 14+ Predictive Back interactive follow-through (zero React re-renders). */
+.mobile-panels[data-back-gesturing='1'] .mobile-panel,
+.mobile-panels[data-back-gesturing='1'] .mobile-panel-dim {
+  transition: none !important;
+}
+.mobile-panels[data-back-gesturing='1'] .mobile-panel[data-rel='0'] {
+  transform: translateX(calc(var(--back-progress, 0) * 85%)) !important;
+}
+.mobile-panels[data-back-gesturing='1'] .mobile-panel[data-rel='-1'] {
+  transform: translateX(calc(-25% + var(--back-progress, 0) * 25%)) !important;
+}
+.mobile-panels[data-back-gesturing='1'] .mobile-panel[data-rel='-1'] > .mobile-panel-dim {
+  opacity: calc(1 - var(--back-progress, 0)) !important;
+}

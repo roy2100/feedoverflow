@@ -52,6 +52,7 @@ function makeBridge(): FeedOverflowNativeBridge {
     audioRequestState: vi.fn(),
     getNativePushEnabled: vi.fn(() => false),
     setNativePushEnabled: vi.fn(),
+    openImageViewer: vi.fn(),
     share: vi.fn(),
     saveTextFile: vi.fn(),
     openServerSettings: vi.fn(),
@@ -272,6 +273,110 @@ describe('App native Android bridge wiring', () => {
     });
     await waitFor(() => expect(panelTransform(1)).toBe('translateX(0)'));
     expect(vi.mocked(bridge.setCanGoBack).mock.calls.at(-1)?.[0]).toBe(false);
+  });
+
+  it('tracks predictive back progress on mobile panels and clears on cancel or commit', async () => {
+    const bridge = makeBridge();
+    window.FeedOverflowNative = bridge;
+
+    render(<App />);
+    await waitFor(() => expect(bridge.webReady).toHaveBeenCalledOnce());
+
+    await act(async () => {
+      window.__foNative!.openArticle('art-1');
+    });
+    await waitFor(() => expect(panelTransform(3)).toBe('translateX(0)'));
+
+    const container = document.querySelector('.mobile-panels') as HTMLElement;
+    expect(container).not.toBeNull();
+
+    act(() => {
+      window.__foNative!.onBackProgress?.(0.45);
+    });
+    expect(container.dataset.backGesturing).toBe('1');
+    expect(container.style.getPropertyValue('--back-progress')).toBe('0.450');
+
+    act(() => {
+      window.__foNative!.onBackCancel?.();
+    });
+    expect(container.dataset.backGesturing).toBeUndefined();
+    expect(container.style.getPropertyValue('--back-progress')).toBe('');
+    expect(panelTransform(3)).toBe('translateX(0)');
+
+    // Commit after dragging clears gesture state and steps back to list.
+    act(() => {
+      window.__foNative!.onBackProgress?.(0.75);
+      window.__foNative!.onBack();
+    });
+    expect(container.dataset.backGesturing).toBeUndefined();
+    await waitFor(() => expect(panelTransform(3)).toBe('translateX(100%)'));
+    expect(panelTransform(2)).toBe('translateX(0)');
+  });
+
+  it('routes App Shortcut openView calls to podcast/starred/today and search focus', async () => {
+    const bridge = makeBridge();
+    window.FeedOverflowNative = bridge;
+
+    render(<App />);
+    await waitFor(() => expect(bridge.webReady).toHaveBeenCalledOnce());
+
+    await act(async () => {
+      window.__foNative!.openView?.('podcast');
+    });
+    await waitFor(() => expect(useStore.getState().selectedView.type).toBe('podcast'));
+    expect(panelTransform(2)).toBe('translateX(0)');
+
+    await act(async () => {
+      window.__foNative!.openView?.('search');
+    });
+    await waitFor(() => expect(panelTransform(1)).toBe('translateX(0)'));
+  });
+
+  it('opens native image viewer when tapping an article image in Android shell', async () => {
+    const bridge = makeBridge();
+    window.FeedOverflowNative = bridge;
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes('/api/auth-check')) return Promise.resolve(jsonRes({ authed: true }));
+        if (url.includes('/api/starred/count')) return Promise.resolve(jsonRes({ count: 0 }));
+        if (url.includes('/api/podcast-progress'))
+          return Promise.resolve(jsonRes({ progress: {} }));
+        if (url.includes('/api/feeds')) return Promise.resolve(jsonRes([]));
+        if (url.includes('/api/today')) return Promise.resolve(jsonRes({ articles: [] }));
+        if (url.includes('/api/articles/img-art')) {
+          return Promise.resolve(
+            jsonRes({
+              article: {
+                ...ARTICLE,
+                id: 'img-art',
+                content:
+                  '<p><img src="https://cdn.example/photo.jpg" alt="Photo" /><a href="https://example.com/post"><img src="https://cdn.example/link.jpg" alt="LinkImg" /></a></p>',
+              },
+            }),
+          );
+        }
+        return Promise.resolve(jsonRes({}));
+      }),
+    );
+
+    render(<App />);
+    await waitFor(() => expect(bridge.webReady).toHaveBeenCalledOnce());
+
+    await act(async () => {
+      window.__foNative!.openArticle('img-art');
+    });
+
+    const photo = await screen.findByAltText('Photo');
+    fireEvent.click(photo);
+    expect(bridge.openImageViewer).toHaveBeenCalledWith('https://cdn.example/photo.jpg', 'Photo');
+
+    vi.mocked(bridge.openImageViewer!).mockClear();
+    const linkedImg = screen.getByAltText('LinkImg');
+    fireEvent.click(linkedImg);
+    expect(bridge.openImageViewer).not.toHaveBeenCalled();
   });
 
   it('unwinds a ManageModal sub-view opened from the feeds list before closing the modal', async () => {

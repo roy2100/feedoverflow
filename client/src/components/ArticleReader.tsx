@@ -23,6 +23,7 @@ import { useState, useEffect, useMemo, useRef, useSyncExternalStore } from 'reac
 import { aiParagraphs, isMostlyHan, requestArticleAI } from '../lib/articleAI';
 import type { AIKind } from '../lib/articleAI';
 import { decodeEntities } from '../lib/decodeEntities';
+import { getNativeBridge } from '../lib/nativeBridge';
 import { hasProgress, subscribeProgress } from '../lib/playbackProgress';
 import { parseTimestamp, splitTimestamps } from '../lib/timestamps';
 import type { Article } from '../types';
@@ -403,10 +404,40 @@ export default function ArticleReader({
   // both emit `<button data-seek>`, so the click reads the offset off the element.
   const handleBodyClick = (e: React.MouseEvent<HTMLDivElement>) => {
     if (!article) return;
-    const btn = (e.target as Element).closest<HTMLElement>('button[data-seek]');
-    if (!btn) return;
-    const seconds = Number(btn.dataset.seek);
-    if (Number.isFinite(seconds)) onPlay(article, seconds);
+    const target = e.target as Element;
+    const btn = target.closest<HTMLElement>('button[data-seek]');
+    if (btn) {
+      const seconds = Number(btn.dataset.seek);
+      if (Number.isFinite(seconds)) onPlay(article, seconds);
+      return;
+    }
+
+    const img = target.closest<HTMLImageElement>('img');
+    if (!img) return;
+    const bridge = getNativeBridge();
+    if (typeof bridge?.openImageViewer !== 'function') return;
+    // Skip tiny inline icons/tracking pixels that are not meaningful to zoom.
+    if (
+      img.naturalWidth > 0 &&
+      img.naturalHeight > 0 &&
+      img.naturalWidth <= 32 &&
+      img.naturalHeight <= 32
+    ) {
+      return;
+    }
+    const anchor = img.closest<HTMLAnchorElement>('a[href]');
+    const rawSrc = img.currentSrc || img.src;
+    if (!rawSrc) return;
+    if (anchor) {
+      const href = anchor.href;
+      const isImageHref =
+        href === rawSrc || /\.(?:png|jpe?g|webp|gif|avif)(?:[?#].*)?$/i.test(href);
+      if (!isImageHref) return;
+      e.preventDefault();
+      bridge.openImageViewer(href, img.alt || '');
+      return;
+    }
+    bridge.openImageViewer(rawSrc, img.alt || '');
   };
 
   const handleFetchFull = async () => {

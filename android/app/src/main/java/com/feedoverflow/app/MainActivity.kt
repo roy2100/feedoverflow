@@ -30,6 +30,7 @@ import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.BackEventCompat
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
@@ -71,8 +72,11 @@ class MainActivity : AppCompatActivity(), NativeBridge.Listener {
 
     private var pendingOpenArticleId: String? = null
     private var pendingOpenAddFeedUrl: String? = null
+    private var pendingOpenView: String? = null
     private var pendingSaveContent: String? = null
+    private var pendingSaveImage: LoadedImage? = null
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
+    private var lastDispatchedBackProgress = -1f
 
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private var mediaController: MediaController? = null
@@ -123,7 +127,25 @@ class MainActivity : AppCompatActivity(), NativeBridge.Listener {
     }
 
     private val backCallback = object : OnBackPressedCallback(false) {
+        override fun handleOnBackStarted(backEvent: BackEventCompat) {
+            lastDispatchedBackProgress = 0f
+            evalJs("window.__foNative?.onBackProgress?.(0)")
+        }
+
+        override fun handleOnBackProgressed(backEvent: BackEventCompat) {
+            val quantized = (backEvent.progress.coerceIn(0f, 1f) * 200f).toInt() / 200f
+            if (quantized == lastDispatchedBackProgress) return
+            lastDispatchedBackProgress = quantized
+            evalJs("window.__foNative?.onBackProgress?.($quantized)")
+        }
+
+        override fun handleOnBackCancelled() {
+            lastDispatchedBackProgress = -1f
+            evalJs("window.__foNative?.onBackCancel?.()")
+        }
+
         override fun handleOnBackPressed() {
+            lastDispatchedBackProgress = -1f
             evalJs("window.__foNative?.onBack()")
         }
     }
@@ -153,6 +175,25 @@ class MainActivity : AppCompatActivity(), NativeBridge.Listener {
             }.getOrDefault(false)
             runOnUiThread {
                 val msg = if (saved) R.string.save_file_success else R.string.save_file_failed
+                Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+            }
+        }.start()
+    }
+
+    private val saveImageLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        val img = pendingSaveImage
+        pendingSaveImage = null
+        val uri = result.data?.data
+        if (result.resultCode != RESULT_OK || uri == null || img == null) return@registerForActivityResult
+
+        Thread {
+            val saved = runCatching {
+                contentResolver.openOutputStream(uri)?.use { it.write(img.bytes) } != null
+            }.getOrDefault(false)
+            runOnUiThread {
+                val msg = if (saved) R.string.image_save_success else R.string.image_save_failed
                 Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
             }
         }.start()
@@ -322,6 +363,22 @@ class MainActivity : AppCompatActivity(), NativeBridge.Listener {
 
             webViewClient = buildWebViewClient()
             webChromeClient = buildWebChromeClient()
+
+            setOnLongClickListener { view ->
+                val wvRef = view as? WebView ?: return@setOnLongClickListener false
+                val hit = wvRef.hitTestResult
+                if (
+                    hit.type == WebView.HitTestResult.IMAGE_TYPE ||
+                    hit.type == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE
+                ) {
+                    val imageUrl = hit.extra?.trim()
+                    if (!imageUrl.isNullOrEmpty()) {
+                        showImageLongPressMenu(imageUrl)
+                        return@setOnLongClickListener true
+                    }
+                }
+                false
+            }
         }
 
         webView = wv
@@ -517,6 +574,23 @@ class MainActivity : AppCompatActivity(), NativeBridge.Listener {
             return
         }
 
+        if (intent.action == ACTION_OPEN_VIEW) {
+            val viewName = intent.getStringExtra(EXTRA_VIEW)?.trim()
+            intent.removeExtra(EXTRA_VIEW)
+            if (!viewName.isNullOrEmpty()) {
+                dispatchOrQueueOpenView(viewName)
+            }
+            return
+        }
+
+        if (intent.action == Intent.ACTION_VIEW) {
+            val feedUrl = ServerPrefs.normalizeFeedSchemeUrl(intent.dataString)
+            if (feedUrl != null) {
+                dispatchOrQueueOpenAddFeed(feedUrl)
+                return
+            }
+        }
+
         if (intent.action == Intent.ACTION_SEND && intent.type == "text/plain") {
             val sharedText = intent.getStringExtra(Intent.EXTRA_TEXT)
             val extractedUrl = ServerPrefs.extractFirstUrl(sharedText)
@@ -540,6 +614,82 @@ class MainActivity : AppCompatActivity(), NativeBridge.Listener {
         } else {
             pendingOpenAddFeedUrl = url
         }
+    }
+
+    private fun dispatchOrQueueOpenView(viewName: String) {
+        if (isWebReady) {
+            evalJs("window.__foNative?.openView?.(${JSONObject.quote(viewName)})")
+        } else {
+            pendingOpenView = viewName
+        }
+    }
+
+    private fun showImageLongPressMenu(imageUrl: String) {
+        val actions = arrayOf(
+            getString(R.string.image_action_view),
+            getString(R.string.image_action_save),
+            getString(R.string.image_action_share),
+        )
+        AlertDialog.Builder(this)
+            .setItems(actions) { _, which ->
+                when (which) {
+                    0 -> startActivity(ImageViewerActivity.createIntent(this, imageUrl, currentServerUrl))
+                    1 -> saveRemoteImage(imageUrl)
+                    2 -> shareRemoteImage(imageUrl)
+                }
+            }
+            .show()
+    }
+
+    private fun saveRemoteImage(imageUrl: String) {
+        Thread {
+            val fetched = ImageMediaHelper.fetchImage(imageUrl, currentServerUrl)
+            val result = if (fetched != null) {
+                ImageMediaHelper.saveToGallery(this, fetched)
+            } else {
+                SaveImageResult.Failed("download failed")
+            }
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                when (result) {
+                    is SaveImageResult.Saved -> {
+                        Toast.makeText(this, R.string.image_save_success, Toast.LENGTH_SHORT).show()
+                    }
+                    is SaveImageResult.NeedsDocumentPicker -> {
+                        pendingSaveImage = result.image
+                        val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                            addCategory(Intent.CATEGORY_OPENABLE)
+                            type = result.image.mimeType
+                            putExtra(Intent.EXTRA_TITLE, result.filename)
+                        }
+                        try {
+                            saveImageLauncher.launch(intent)
+                        } catch (_: ActivityNotFoundException) {
+                            pendingSaveImage = null
+                            Toast.makeText(this, R.string.image_save_failed, Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                    is SaveImageResult.Failed -> {
+                        Toast.makeText(this, R.string.image_save_failed, Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+        }.start()
+    }
+
+    private fun shareRemoteImage(imageUrl: String) {
+        Thread {
+            val fetched = ImageMediaHelper.fetchImage(imageUrl, currentServerUrl)
+            val shareIntent = fetched?.let { ImageMediaHelper.buildShareIntent(this, it) }
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                if (shareIntent == null) {
+                    Toast.makeText(this, R.string.image_share_failed, Toast.LENGTH_SHORT).show()
+                } else {
+                    startActivity(shareIntent)
+                }
+            }
+        }.start()
     }
 
     private fun evalJs(script: String) {
@@ -733,6 +883,10 @@ class MainActivity : AppCompatActivity(), NativeBridge.Listener {
             pendingOpenAddFeedUrl = null
             evalJs("window.__foNative?.openAddFeed(${JSONObject.quote(url)})")
         }
+        pendingOpenView?.let { viewName ->
+            pendingOpenView = null
+            evalJs("window.__foNative?.openView?.(${JSONObject.quote(viewName)})")
+        }
         mediaController?.let { controller ->
             pushAudioState(controller)
             syncAudioUiTicker(controller)
@@ -850,6 +1004,10 @@ class MainActivity : AppCompatActivity(), NativeBridge.Listener {
         notifyNativePushState(true, null)
     }
 
+    override fun onOpenImageViewer(url: String, alt: String) {
+        startActivity(ImageViewerActivity.createIntent(this, url, currentServerUrl))
+    }
+
     override fun onShare(title: String, url: String) {
         val text = when {
             title.isNotBlank() && url.isNotBlank() -> "$title\n$url"
@@ -888,6 +1046,8 @@ class MainActivity : AppCompatActivity(), NativeBridge.Listener {
     }
 
     companion object {
+        const val ACTION_OPEN_VIEW = "com.feedoverflow.app.action.OPEN_VIEW"
+        const val EXTRA_VIEW = "extra_view"
         private const val AUDIO_UI_TICK_MS = 500L
     }
 }

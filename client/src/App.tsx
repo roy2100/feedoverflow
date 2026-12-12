@@ -24,6 +24,7 @@ import {
   notifyNativePushState,
   registerNativeCallbacks,
   type NativeAudioState,
+  type NativeShortcutView,
 } from './lib/nativeBridge';
 import { hydrate as hydrateProgress } from './lib/playbackProgress';
 import FeedsPage from './pages/FeedsPage';
@@ -74,6 +75,7 @@ export default function App() {
   const isPlaying = useSyncExternalStore(subscribeEngine, () => engine.getSnapshot().isPlaying);
   const isBuffering = useSyncExternalStore(subscribeEngine, () => engine.getSnapshot().isBuffering);
   const readerRef = useRef<HTMLDivElement>(null);
+  const mobilePanelsRef = useRef<HTMLDivElement>(null);
 
   const {
     feeds,
@@ -249,14 +251,25 @@ export default function App() {
     getNativeBridge()?.setCanGoBack(canGoBack);
   }, [canGoBack]);
 
+  const clearBackGesture = () => {
+    const el = mobilePanelsRef.current;
+    if (!el) return;
+    delete el.dataset.backGesturing;
+    el.style.removeProperty('--back-progress');
+  };
+
   const nativeHandlersRef = useRef({
     onBack: () => {},
+    onBackProgress: (_progress: number) => {},
+    onBackCancel: () => {},
     onAudioState: (_state: NativeAudioState) => {},
     openArticle: (_articleId: string) => {},
     openAddFeed: (_url: string) => {},
+    openView: (_view: NativeShortcutView) => {},
   });
   nativeHandlersRef.current = {
     onBack: () => {
+      clearBackGesture();
       if (manage !== null || showSettingsModal) {
         document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
         return;
@@ -268,6 +281,19 @@ export default function App() {
       const visible = mobilePage === 'article' && !selectedArticle ? 'list' : mobilePage;
       if (visible === 'article') navigateMobile('list');
       else if (visible === 'list') navigateMobile('feeds');
+    },
+    onBackProgress: (progress) => {
+      if (!isMobile || manage !== null || showSettingsModal) return;
+      const visible = mobilePage === 'article' && !selectedArticle ? 'list' : mobilePage;
+      if (PANEL_DEPTH[visible] <= 0) return;
+      const el = mobilePanelsRef.current;
+      if (!el) return;
+      const clamped = Math.max(0, Math.min(1, Number.isFinite(progress) ? progress : 0));
+      el.dataset.backGesturing = '1';
+      el.style.setProperty('--back-progress', clamped.toFixed(3));
+    },
+    onBackCancel: () => {
+      clearBackGesture();
     },
     onAudioState: (state) => {
       if (!(engine instanceof NativeAudioEngine)) return;
@@ -303,6 +329,30 @@ export default function App() {
     openAddFeed: (url) => {
       setManage({ tab: 'feeds', sub: 'add-feed', initialUrl: url });
     },
+    openView: (view) => {
+      clearBackGesture();
+      setManage(null);
+      setShowSettingsModal(false);
+      if (view === 'search') {
+        if (isMobile) {
+          navigateMobile('feeds');
+        } else {
+          if (readingMode) setReadingMode(false);
+          if (sidebarCollapsed) {
+            setSidebarCollapsed(false);
+            localStorage.setItem('sidebar-collapsed', '0');
+          }
+        }
+        requestAnimationFrame(() => {
+          document.querySelector<HTMLInputElement>('input[type="search"]')?.focus();
+        });
+        return;
+      }
+      if (view === 'today' || view === 'podcast' || view === 'starred') {
+        selectView({ type: view });
+        if (isMobile) navigateMobile('list');
+      }
+    },
   };
 
   useEffect(() => {
@@ -310,9 +360,12 @@ export default function App() {
     if (!bridge) return;
     return registerNativeCallbacks({
       onBack: () => nativeHandlersRef.current.onBack(),
+      onBackProgress: (progress) => nativeHandlersRef.current.onBackProgress(progress),
+      onBackCancel: () => nativeHandlersRef.current.onBackCancel(),
       onAudioState: (state) => nativeHandlersRef.current.onAudioState(state),
       openArticle: (articleId) => nativeHandlersRef.current.openArticle(articleId),
       openAddFeed: (url) => nativeHandlersRef.current.openAddFeed(url),
+      openView: (view) => nativeHandlersRef.current.openView(view),
       onNativePushState: (enabled, error) => notifyNativePushState(enabled, error),
     });
   }, []);
@@ -408,6 +461,8 @@ export default function App() {
       const tx = rel < 0 ? 'translateX(-25%)' : rel === 0 ? 'translateX(0)' : 'translateX(100%)';
       return (
         <div
+          className="mobile-panel"
+          data-rel={rel}
           style={{
             position: 'absolute',
             inset: 0,
@@ -422,6 +477,7 @@ export default function App() {
         >
           {content}
           <div
+            className="mobile-panel-dim"
             style={{
               position: 'absolute',
               inset: 0,
@@ -446,7 +502,11 @@ export default function App() {
             background: 'var(--bg)',
           }}
         >
-          <div style={{ flex: 1, overflow: 'hidden', position: 'relative' }}>
+          <div
+            ref={mobilePanelsRef}
+            className="mobile-panels"
+            style={{ flex: 1, overflow: 'hidden', position: 'relative' }}
+          >
             {panel(
               0,
               <FeedsPage

@@ -19,4 +19,17 @@
     <string name="notification_channel_updates_name">订阅更新</string>
     <string name="notification_channel_updates_desc">已开启更新推送的订阅源的新文章通知</string>
     <string name="notification_permission_denied">通知权限被拒绝，请在系统设置中允许后重试</string>
+    <string name="image_viewer_desc">文章图片</string>
+    <string name="image_load_failed">图片加载失败</string>
+    <string name="image_action_view">查看大图</string>
+    <string name="image_action_save">保存到相册</string>
+    <string name="image_action_share">分享图片</string>
+    <string name="image_action_close">关闭</string>
+    <string name="image_save_success">已保存到相册</string>
+    <string name="image_save_failed">保存图片失败</string>
+    <string name="image_share_failed">分享图片失败</string>
+    <string name="shortcut_today">今日</string>
+    <string name="shortcut_podcast">播客</string>
+    <string name="shortcut_starred">星标</string>
+    <string name="shortcut_search">搜索</string>
 </resources>

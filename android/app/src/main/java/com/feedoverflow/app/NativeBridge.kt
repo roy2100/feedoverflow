@@ -26,6 +26,7 @@ class NativeBridge(
         fun onAudioRequestState()
         fun isNativePushEnabled(): Boolean
         fun onSetNativePushEnabled(enabled: Boolean)
+        fun onOpenImageViewer(url: String, alt: String)
         fun onShare(title: String, url: String)
         fun onSaveTextFile(filename: String, mimeType: String, content: String)
         fun onOpenServerSettings()
@@ -102,6 +103,14 @@ class NativeBridge(
     @JavascriptInterface
     fun setNativePushEnabled(enabled: Boolean) {
         mainHandler.post { listener.onSetNativePushEnabled(enabled) }
+    }
+
+    @JavascriptInterface
+    fun openImageViewer(url: String?, alt: String?) {
+        val safeUrl = url?.trim().orEmpty()
+        if (safeUrl.isEmpty()) return
+        val safeAlt = alt.orEmpty()
+        mainHandler.post { listener.onOpenImageViewer(safeUrl, safeAlt) }
     }
 
     @JavascriptInterface

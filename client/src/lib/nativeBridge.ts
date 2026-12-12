@@ -5,6 +5,7 @@
 // Rationale: docs/plan-android-thin-client.md, docs/plan-android-podcast-and-push.md.
 
 export type SleepTimerMode = 'off' | 'duration' | 'end_of_episode';
+export type NativeShortcutView = 'today' | 'podcast' | 'starred' | 'search';
 
 export interface FeedOverflowNativeBridge {
   getVersion(): number; // 1
@@ -26,6 +27,8 @@ export interface FeedOverflowNativeBridge {
   /** Optional native WorkManager notification poller controls. */
   getNativePushEnabled?(): boolean;
   setNativePushEnabled?(enabled: boolean): void;
+  /** Optional native fullscreen pinch-to-zoom image viewer. */
+  openImageViewer?(url: string, alt: string): void;
   share(title: string, url: string): void;
   saveTextFile(filename: string, mimeType: string, content: string): void;
   openServerSettings(): void;
@@ -54,9 +57,12 @@ export interface NativeAudioState {
 
 export interface FeedOverflowNativeCallbacks {
   onBack(): void;
+  onBackProgress?(progress: number): void;
+  onBackCancel?(): void;
   onAudioState(state: NativeAudioState): void;
   openArticle(articleId: string): void;
   openAddFeed(url: string): void;
+  openView?(view: NativeShortcutView): void;
   onNativePushState?(enabled: boolean, error?: string): void;
 }
 

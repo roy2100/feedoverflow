@@ -139,6 +139,40 @@ object ServerPrefs {
         return null
     }
 
+    /**
+     * Converts `rss://`, `feed://`, and `pcast://` subscription URIs into canonical
+     * `http(s)://` URLs. Handles both `feed://example.com/rss.xml` and nested forms
+     * emitted by Safari/podcast directories like `feed:https://example.com/rss.xml`
+     * or `feed://http://example.com/rss.xml`.
+     */
+    fun normalizeFeedSchemeUrl(rawUri: String?): String? {
+        val trimmed = rawUri?.trim().orEmpty()
+        if (trimmed.isEmpty()) return null
+
+        val match = FEED_SCHEME_REGEX.matchEntire(trimmed) ?: return null
+        val rest = match.groupValues[1].trim()
+        if (rest.isEmpty()) return null
+
+        val candidate = when {
+            rest.startsWith("https://", ignoreCase = true) ||
+                rest.startsWith("http://", ignoreCase = true) -> rest
+            else -> "https://$rest"
+        }
+
+        val uri = try {
+            URI(candidate)
+        } catch (_: Exception) {
+            return null
+        }
+        val scheme = uri.scheme?.lowercase(Locale.ROOT)
+        if ((scheme != "http" && scheme != "https") || uri.host.isNullOrBlank()) {
+            return null
+        }
+        return candidate
+    }
+
+    private val FEED_SCHEME_REGEX = Regex("^(?:rss|feed|pcast):(?://)?(.+)$", RegexOption.IGNORE_CASE)
+
     private fun trimTrailingUrlNoise(raw: String): String {
         var result = raw
         while (result.isNotEmpty()) {
