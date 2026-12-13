@@ -4,8 +4,6 @@ import {
   useRef,
   useCallback,
   useSyncExternalStore,
-  lazy,
-  Suspense,
   type ReactNode,
 } from 'react';
 
@@ -15,8 +13,9 @@ import ArticleList from './components/ArticleList';
 import ArticleReader from './components/ArticleReader';
 import FeedSidebar from './components/FeedSidebar';
 import LoginForm from './components/LoginForm';
-import type { ManageTab } from './components/ManageModal';
+import ManageModal, { type ManageTab } from './components/ManageModal';
 import PodcastPlayer from './components/PodcastPlayer';
+import SettingsModal from './components/SettingsModal';
 import TrendChart from './components/TrendChart';
 import { useIsMobile } from './hooks/useIsMobile';
 import { HtmlAudioEngine, NativeAudioEngine, type AudioEngine } from './lib/audioEngine';
@@ -44,9 +43,6 @@ import { emptyTextOf, searchTabOf, viewTitle } from './viewTitle';
 // dropping it is that the edge-swipe no longer goes back; the in-app ← arrow does.
 // Rationale: docs/plan-drop-mobile-history.md.
 const PANEL_DEPTH: Record<MobilePage, number> = { feeds: 0, list: 1, article: 2 };
-
-const ManageModal = lazy(() => import('./components/ManageModal'));
-const SettingsModal = lazy(() => import('./components/SettingsModal'));
 
 export default function App() {
   const [authed, setAuthed] = useState<boolean | null>(null); // null=checking, false=unauthed, true=authed
@@ -410,23 +406,21 @@ export default function App() {
   // Shared by both layouts: the 订阅源 tab is also the only place to switch a feed's
   // update notifications on, and phones are where those matter most.
   const manageModal = manage && (
-    <Suspense fallback={null}>
-      <ManageModal
-        feeds={feeds}
-        collections={collections}
-        initialTab={manage.tab}
-        initialSub={manage.sub}
-        initialUrl={manage.initialUrl}
-        onClose={() => setManage(null)}
-        onAddFeed={addFeed}
-        onImportFeeds={importFeeds}
-        onDeleteFeed={deleteFeed}
-        onUpdateFeed={updateFeed}
-        onCreateCollection={addCollection}
-        onUpdateCollection={updateCollection}
-        onDeleteCollection={deleteCollection}
-      />
-    </Suspense>
+    <ManageModal
+      feeds={feeds}
+      collections={collections}
+      initialTab={manage.tab}
+      initialSub={manage.sub}
+      initialUrl={manage.initialUrl}
+      onClose={() => setManage(null)}
+      onAddFeed={addFeed}
+      onImportFeeds={importFeeds}
+      onDeleteFeed={deleteFeed}
+      onUpdateFeed={updateFeed}
+      onCreateCollection={addCollection}
+      onUpdateCollection={updateCollection}
+      onDeleteCollection={deleteCollection}
+    />
   );
 
   if (authed === null)
@@ -626,11 +620,7 @@ export default function App() {
           )}
         </div>
         {manageModal}
-        {showSettingsModal && (
-          <Suspense fallback={null}>
-            <SettingsModal onClose={() => setShowSettingsModal(false)} />
-          </Suspense>
-        )}
+        {showSettingsModal && <SettingsModal onClose={() => setShowSettingsModal(false)} />}
       </div>
     </AudioContext.Provider>
   );
