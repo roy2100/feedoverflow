@@ -658,7 +658,7 @@ class MainActivity : AppCompatActivity(), NativeBridge.Listener {
 
     private fun saveRemoteImage(imageUrl: String) {
         Thread {
-            val fetched = ImageMediaHelper.fetchImage(imageUrl, currentServerUrl)
+            val fetched = ImageMediaHelper.fetchImage(this, imageUrl, currentServerUrl)
             val result = if (fetched != null) {
                 ImageMediaHelper.saveToGallery(this, fetched)
             } else {
@@ -694,7 +694,7 @@ class MainActivity : AppCompatActivity(), NativeBridge.Listener {
 
     private fun shareRemoteImage(imageUrl: String) {
         Thread {
-            val fetched = ImageMediaHelper.fetchImage(imageUrl, currentServerUrl)
+            val fetched = ImageMediaHelper.fetchImage(this, imageUrl, currentServerUrl)
             val shareIntent = fetched?.let { ImageMediaHelper.buildShareIntent(this, it) }
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread

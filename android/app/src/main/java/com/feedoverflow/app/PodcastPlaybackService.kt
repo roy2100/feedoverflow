@@ -14,10 +14,10 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.cache.CacheDataSink
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.cronet.CronetDataSource
-import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.CommandButton
@@ -29,17 +29,15 @@ import androidx.media3.session.SessionError
 import androidx.media3.session.SessionResult
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
-import okhttp3.OkHttpClient
-import org.chromium.net.CronetEngine
+import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
-import java.util.concurrent.TimeUnit
 
 @OptIn(UnstableApi::class)
 class PodcastPlaybackService : MediaSessionService() {
 
     private var player: ExoPlayer? = null
     private var mediaSession: MediaSession? = null
-    private var shutdownHttpEngine: (() -> Unit)? = null
+    private var cronetExecutor: ExecutorService? = null
     private lateinit var progressReporter: ProgressReporter
     private lateinit var customLayout: List<CommandButton>
 
@@ -195,53 +193,26 @@ class PodcastPlaybackService : MediaSessionService() {
         serverOrigin = ServerPrefs.extractOrigin(ServerPrefs.getServerUrl(this))
         skipSilenceEnabled = PodcastPrefs.isSkipSilenceEnabled(this)
 
-        val userAgent = "FeedOverflow-Android/${BuildConfig.VERSION_NAME}"
-        val httpClient = OkHttpClient.Builder()
-            .followRedirects(true)
-            .followSslRedirects(true)
-            .connectTimeout(CONNECT_TIMEOUT_MS.toLong(), TimeUnit.MILLISECONDS)
-            .readTimeout(READ_TIMEOUT_MS.toLong(), TimeUnit.MILLISECONDS)
-            .addInterceptor { chain ->
-                val original = chain.request()
-                val request = if (original.header("User-Agent") == null) {
-                    original.newBuilder()
-                        .header("User-Agent", userAgent)
-                        .build()
-                } else {
-                    original
-                }
-                chain.proceed(request)
-            }
-            .build()
+        progressReporter = ProgressReporter(this)
 
-        progressReporter = ProgressReporter(httpClient)
-
-        // Use embedded Chromium Cronet (modern BoringSSL + TLS 1.3 + HTTP/2/3) so podcast
+        // Use shared embedded Chromium Cronet (modern BoringSSL + TLS 1.3 + HTTP/2/3) so podcast
         // streaming matches Chrome/WebView's TLS & transport behavior across all Android
-        // versions without GMS. Fall back to OkHttp if Cronet cannot initialize.
-        val upstreamFactory: DataSource.Factory = run {
+        // versions without GMS. Fall back to DefaultHttpDataSource if Cronet cannot initialize.
+        val cronetEngine = AppCronet.get(this)
+        val upstreamFactory: DataSource.Factory = if (cronetEngine != null) {
             val executor = Executors.newSingleThreadExecutor()
-            runCatching {
-                val engine = CronetEngine.Builder(this)
-                    .enableHttp2(true)
-                    .enableQuic(true)
-                    .setUserAgent(userAgent)
-                    .build()
-                shutdownHttpEngine = {
-                    runCatching { engine.shutdown() }
-                    executor.shutdown()
-                }
-                CronetDataSource.Factory(engine, executor)
-                    .setUserAgent(userAgent)
-                    .setConnectionTimeoutMs(CONNECT_TIMEOUT_MS)
-                    .setReadTimeoutMs(READ_TIMEOUT_MS)
-                    .setResetTimeoutOnRedirects(true)
-            }.onFailure { err ->
-                executor.shutdown()
-                Log.w(TAG, "Cronet unavailable, falling back to OkHttpDataSource", err)
-            }.getOrElse {
-                OkHttpDataSource.Factory(httpClient)
-            }
+            cronetExecutor = executor
+            CronetDataSource.Factory(cronetEngine, executor)
+                .setUserAgent(AppCronet.userAgent)
+                .setConnectionTimeoutMs(CONNECT_TIMEOUT_MS)
+                .setReadTimeoutMs(READ_TIMEOUT_MS)
+                .setResetTimeoutOnRedirects(true)
+        } else {
+            DefaultHttpDataSource.Factory()
+                .setUserAgent(AppCronet.userAgent)
+                .setConnectTimeoutMs(CONNECT_TIMEOUT_MS)
+                .setReadTimeoutMs(READ_TIMEOUT_MS)
+                .setAllowCrossProtocolRedirects(true)
         }
         val cache = PodcastCache.get(this)
         val cacheSinkFactory = CacheDataSink.Factory()
@@ -326,8 +297,9 @@ class PodcastPlaybackService : MediaSessionService() {
         }
         mediaSession = null
         player = null
-        shutdownHttpEngine?.invoke()
-        shutdownHttpEngine = null
+        cronetExecutor?.shutdown()
+        cronetExecutor = null
+        progressReporter.shutdown()
         super.onDestroy()
     }
 

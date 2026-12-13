@@ -14,9 +14,8 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.work.Worker
 import androidx.work.WorkerParameters
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import java.util.concurrent.TimeUnit
+import java.net.HttpURLConnection
+import java.net.URL
 
 /**
  * Lightweight periodic WorkManager worker that polls GET /api/notifications/since
@@ -47,24 +46,7 @@ class NotificationPollWorker(
             "$origin$NOTIFICATIONS_API_PATH"
         }
 
-        val request = Request.Builder()
-            .url(url)
-            .header("Cookie", cookie)
-            .header("User-Agent", "FeedOverflow-Android/${BuildConfig.VERSION_NAME}")
-            .get()
-            .build()
-
-        val bodyText = try {
-            httpClient.newCall(request).execute().use { resp ->
-                if (!resp.isSuccessful) {
-                    // Best-effort (including 401 on expired session): never retry-loop aggressively.
-                    return Result.success()
-                }
-                resp.body?.string() ?: return Result.success()
-            }
-        } catch (_: Exception) {
-            return Result.success()
-        }
+        val bodyText = fetchNotificationsJson(ctx, url, cookie) ?: return Result.success()
 
         val parsed = NotificationPollLogic.parseResponse(bodyText) ?: return Result.success()
         val update = NotificationPollLogic.reconcile(
@@ -148,12 +130,31 @@ class NotificationPollWorker(
         const val CHANNEL_ID = "feed_updates"
         private const val NOTIFICATION_GROUP = "feedoverflow_feed_updates"
         private const val NOTIFICATIONS_API_PATH = "/api/notifications/since"
+        private const val CONNECT_TIMEOUT_MS = 15_000
+        private const val READ_TIMEOUT_MS = 20_000
 
-        private val httpClient: OkHttpClient by lazy {
-            OkHttpClient.Builder()
-                .connectTimeout(15, TimeUnit.SECONDS)
-                .readTimeout(20, TimeUnit.SECONDS)
-                .build()
+        private fun fetchNotificationsJson(ctx: Context, url: String, cookie: String): String? {
+            var conn: HttpURLConnection? = null
+            return try {
+                conn = AppCronet.openConnection(ctx, URL(url)).apply {
+                    requestMethod = "GET"
+                    connectTimeout = CONNECT_TIMEOUT_MS
+                    readTimeout = READ_TIMEOUT_MS
+                    useCaches = false
+                    setRequestProperty("Cookie", cookie)
+                    setRequestProperty("User-Agent", AppCronet.userAgent)
+                }
+                val code = conn.responseCode
+                if (code !in 200..299) {
+                    // Best-effort (including 401 on expired session): never retry-loop aggressively.
+                    return null
+                }
+                conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            } catch (_: Exception) {
+                null
+            } finally {
+                conn?.disconnect()
+            }
         }
 
         fun ensureChannel(context: Context) {

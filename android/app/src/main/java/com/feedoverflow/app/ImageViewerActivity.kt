@@ -113,7 +113,7 @@ class ImageViewerActivity : AppCompatActivity() {
             .coerceIn(1080, 4096)
 
         ioExecutor.execute {
-            val fetched = ImageMediaHelper.fetchImage(imageUrl, serverUrl)
+            val fetched = ImageMediaHelper.fetchImage(this, imageUrl, serverUrl)
             val bitmap = fetched?.let { ImageMediaHelper.decodeSampledBitmap(it.bytes, maxDim) }
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread

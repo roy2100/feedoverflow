@@ -1,16 +1,11 @@
 package com.feedoverflow.app
 
+import android.content.Context
 import android.webkit.CookieManager
-import okhttp3.Call
-import okhttp3.Callback
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
-import okhttp3.Response
 import org.json.JSONObject
-import java.io.IOException
+import java.net.URL
 import java.net.URLEncoder
+import java.util.concurrent.Executors
 import kotlin.math.roundToInt
 
 sealed class ProgressAction {
@@ -24,9 +19,12 @@ sealed class ProgressAction {
  * persists resume timestamps to SQLite using the WebView's session cookie.
  */
 class ProgressReporter(
-    private val httpClient: OkHttpClient,
+    context: Context,
     private val cookieProvider: (String) -> String? = defaultCookieProvider,
 ) {
+    private val appContext = context.applicationContext
+    private val executor = Executors.newSingleThreadExecutor()
+
     @Volatile
     private var lastClearedEpisodeId: String? = null
 
@@ -60,52 +58,73 @@ class ProgressReporter(
         lastClearedEpisodeId = null
     }
 
+    fun shutdown() {
+        executor.shutdown()
+    }
+
     private fun sendSave(origin: String, episodeId: String, seconds: Int, durationSec: Double) {
         val safeDuration = if (durationSec.isFinite() && durationSec > 0.0) durationSec else 0.0
-        val bodyJson = JSONObject().apply {
+        val bodyBytes = JSONObject().apply {
             put("id", episodeId)
             put("position", seconds)
             put("duration", safeDuration)
-        }.toString()
+        }.toString().toByteArray(Charsets.UTF_8)
 
-        val requestBuilder = Request.Builder()
-            .url("$origin$PROGRESS_API_PATH")
-            .post(bodyJson.toRequestBody(JSON_MEDIA_TYPE))
-
-        attachCookie(requestBuilder, origin)
-        enqueueBestEffort(requestBuilder.build())
+        enqueueBestEffort(
+            url = "$origin$PROGRESS_API_PATH",
+            origin = origin,
+            method = "POST",
+            bodyBytes = bodyBytes,
+        )
     }
 
     private fun sendDelete(origin: String, episodeId: String) {
         val encodedId = URLEncoder.encode(episodeId, Charsets.UTF_8.name())
-        val requestBuilder = Request.Builder()
-            .url("$origin$PROGRESS_API_PATH/$encodedId")
-            .delete()
-
-        attachCookie(requestBuilder, origin)
-        enqueueBestEffort(requestBuilder.build())
+        enqueueBestEffort(
+            url = "$origin$PROGRESS_API_PATH/$encodedId",
+            origin = origin,
+            method = "DELETE",
+            bodyBytes = null,
+        )
     }
 
-    private fun attachCookie(builder: Request.Builder, origin: String) {
+    private fun enqueueBestEffort(
+        url: String,
+        origin: String,
+        method: String,
+        bodyBytes: ByteArray?,
+    ) {
         val cookie = runCatching { cookieProvider(origin) }.getOrNull()
-        if (!cookie.isNullOrBlank()) {
-            builder.header("Cookie", cookie)
-        }
-    }
-
-    private fun enqueueBestEffort(request: Request) {
-        try {
-            httpClient.newCall(request).enqueue(object : Callback {
-                override fun onFailure(call: Call, e: IOException) {
+        runCatching {
+            executor.execute {
+                var conn: java.net.HttpURLConnection? = null
+                try {
+                    conn = AppCronet.openConnection(appContext, URL(url)).apply {
+                        requestMethod = method
+                        connectTimeout = CONNECT_TIMEOUT_MS
+                        readTimeout = READ_TIMEOUT_MS
+                        useCaches = false
+                        setRequestProperty("User-Agent", AppCronet.userAgent)
+                        if (!cookie.isNullOrBlank()) {
+                            setRequestProperty("Cookie", cookie)
+                        }
+                        if (bodyBytes != null) {
+                            doOutput = true
+                            setRequestProperty("Content-Type", JSON_CONTENT_TYPE)
+                            setFixedLengthStreamingMode(bodyBytes.size)
+                            outputStream.use { it.write(bodyBytes) }
+                        }
+                    }
+                    // Trigger the request and drain/ignore the response body.
+                    val code = conn.responseCode
+                    val stream = if (code in 200..399) conn.inputStream else conn.errorStream
+                    stream?.use { it.readBytes() }
+                } catch (_: Exception) {
                     // Best-effort sync: never disrupt audio playback on offline/timeout errors.
+                } finally {
+                    conn?.disconnect()
                 }
-
-                override fun onResponse(call: Call, response: Response) {
-                    response.close()
-                }
-            })
-        } catch (_: Exception) {
-            // Swallow unexpected client shutdown / dispatch failures.
+            }
         }
     }
 
@@ -114,7 +133,9 @@ class ProgressReporter(
         const val END_MARGIN_SECONDS = 20.0
 
         private const val PROGRESS_API_PATH = "/api/podcast-progress"
-        private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
+        private const val JSON_CONTENT_TYPE = "application/json; charset=utf-8"
+        private const val CONNECT_TIMEOUT_MS = 15_000
+        private const val READ_TIMEOUT_MS = 20_000
 
         private val defaultCookieProvider: (String) -> String? = { origin ->
             CookieManager.getInstance().getCookie(origin)

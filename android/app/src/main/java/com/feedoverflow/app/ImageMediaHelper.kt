@@ -12,15 +12,14 @@ import android.provider.MediaStore
 import android.util.Base64
 import android.webkit.CookieManager
 import androidx.core.content.FileProvider
-import okhttp3.OkHttpClient
-import okhttp3.Request
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.net.HttpURLConnection
 import java.net.URI
+import java.net.URL
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import java.util.concurrent.TimeUnit
 
 data class LoadedImage(
     val bytes: ByteArray,
@@ -36,19 +35,12 @@ sealed class SaveImageResult {
 
 object ImageMediaHelper {
     private const val MAX_IMAGE_BYTES = 30 * 1024 * 1024 // 30 MB
+    private const val CONNECT_TIMEOUT_MS = 15_000
+    private const val READ_TIMEOUT_MS = 30_000
     private const val SHARED_DIR_NAME = "shared_images"
     private const val FILE_PROVIDER_SUFFIX = ".fileprovider"
 
-    private val httpClient: OkHttpClient by lazy {
-        OkHttpClient.Builder()
-            .followRedirects(true)
-            .followSslRedirects(true)
-            .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(30, TimeUnit.SECONDS)
-            .build()
-    }
-
-    fun fetchImage(imageUrl: String, serverUrl: String? = null): LoadedImage? {
+    fun fetchImage(context: Context, imageUrl: String, serverUrl: String? = null): LoadedImage? {
         val trimmed = imageUrl.trim()
         if (trimmed.isEmpty()) return null
 
@@ -64,44 +56,50 @@ object ImageMediaHelper {
         val scheme = uri.scheme?.lowercase(Locale.ROOT)
         if (scheme != "http" && scheme != "https") return null
 
-        val reqBuilder = Request.Builder()
-            .url(trimmed)
-            .header("User-Agent", "FeedOverflow-Android/${BuildConfig.VERSION_NAME}")
-
-        if (!serverUrl.isNullOrBlank() && ServerPrefs.isSameOrigin(trimmed, serverUrl)) {
-            val cookie = runCatching { CookieManager.getInstance().getCookie(trimmed) }.getOrNull()
-            if (!cookie.isNullOrBlank()) {
-                reqBuilder.header("Cookie", cookie)
-            }
+        val cookie = if (!serverUrl.isNullOrBlank() && ServerPrefs.isSameOrigin(trimmed, serverUrl)) {
+            runCatching { CookieManager.getInstance().getCookie(trimmed) }.getOrNull()
+        } else {
+            null
         }
 
+        var conn: HttpURLConnection? = null
         return try {
-            httpClient.newCall(reqBuilder.build()).execute().use { resp ->
-                if (!resp.isSuccessful) return null
-                val body = resp.body ?: return null
-                val contentLength = body.contentLength()
-                if (contentLength > MAX_IMAGE_BYTES) return null
-
-                val buffer = ByteArrayOutputStream()
-                val chunk = ByteArray(8192)
-                var total = 0
-                body.byteStream().use { input ->
-                    while (true) {
-                        val read = input.read(chunk)
-                        if (read == -1) break
-                        total += read
-                        if (total > MAX_IMAGE_BYTES) return null
-                        buffer.write(chunk, 0, read)
-                    }
+            conn = AppCronet.openConnection(context, URL(trimmed)).apply {
+                requestMethod = "GET"
+                instanceFollowRedirects = true
+                connectTimeout = CONNECT_TIMEOUT_MS
+                readTimeout = READ_TIMEOUT_MS
+                setRequestProperty("User-Agent", AppCronet.userAgent)
+                if (!cookie.isNullOrBlank()) {
+                    setRequestProperty("Cookie", cookie)
                 }
-                val bytes = buffer.toByteArray()
-                if (bytes.isEmpty()) return null
-                val headerMime = resp.header("Content-Type")?.substringBefore(';')?.trim()
-                val (mime, ext) = resolveMimeAndExtension(headerMime, trimmed, bytes)
-                LoadedImage(bytes = bytes, mimeType = mime, extension = ext)
             }
+            val code = conn.responseCode
+            if (code !in 200..299) return null
+            val contentLength = conn.contentLengthLong
+            if (contentLength > MAX_IMAGE_BYTES) return null
+
+            val buffer = ByteArrayOutputStream()
+            val chunk = ByteArray(8192)
+            var total = 0
+            conn.inputStream.use { input ->
+                while (true) {
+                    val read = input.read(chunk)
+                    if (read == -1) break
+                    total += read
+                    if (total > MAX_IMAGE_BYTES) return null
+                    buffer.write(chunk, 0, read)
+                }
+            }
+            val bytes = buffer.toByteArray()
+            if (bytes.isEmpty()) return null
+            val headerMime = conn.contentType?.substringBefore(';')?.trim()
+            val (mime, ext) = resolveMimeAndExtension(headerMime, trimmed, bytes)
+            LoadedImage(bytes = bytes, mimeType = mime, extension = ext)
         } catch (_: Exception) {
             null
+        } finally {
+            conn?.disconnect()
         }
     }
 
