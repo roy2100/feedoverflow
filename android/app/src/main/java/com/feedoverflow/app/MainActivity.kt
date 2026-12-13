@@ -44,6 +44,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.media3.common.C
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
@@ -123,6 +124,20 @@ class MainActivity : AppCompatActivity(), NativeBridge.Listener {
 
         override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) {
             mediaController?.let(::pushAudioState)
+        }
+
+        override fun onPlayerError(error: PlaybackException) {
+            mediaController?.let {
+                pushAudioState(it)
+                syncAudioUiTicker(it)
+            }
+            if (isActivityResumed) {
+                Toast.makeText(
+                    this@MainActivity,
+                    R.string.podcast_playback_error,
+                    Toast.LENGTH_SHORT,
+                ).show()
+            }
         }
     }
 

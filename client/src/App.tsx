@@ -16,6 +16,7 @@ import ArticleReader from './components/ArticleReader';
 import FeedSidebar from './components/FeedSidebar';
 import LoginForm from './components/LoginForm';
 import type { ManageTab } from './components/ManageModal';
+import PodcastPlayer from './components/PodcastPlayer';
 import TrendChart from './components/TrendChart';
 import { useIsMobile } from './hooks/useIsMobile';
 import { HtmlAudioEngine, NativeAudioEngine, type AudioEngine } from './lib/audioEngine';
@@ -46,7 +47,6 @@ const PANEL_DEPTH: Record<MobilePage, number> = { feeds: 0, list: 1, article: 2 
 
 const ManageModal = lazy(() => import('./components/ManageModal'));
 const SettingsModal = lazy(() => import('./components/SettingsModal'));
-const PodcastPlayer = lazy(() => import('./components/PodcastPlayer'));
 
 export default function App() {
   const [authed, setAuthed] = useState<boolean | null>(null); // null=checking, false=unauthed, true=authed
@@ -519,16 +519,14 @@ export default function App() {
             {panel(2, <ReaderPage onNavigate={navigateMobile} />)}
           </div>
           {currentEpisode && (
-            <Suspense fallback={null}>
-              <PodcastPlayer
-                episode={currentEpisode}
-                engine={engine}
-                isPlaying={isPlaying}
-                isBuffering={isBuffering}
-                onTogglePlay={handleTogglePlay}
-                onClose={handleClosePlayer}
-              />
-            </Suspense>
+            <PodcastPlayer
+              episode={currentEpisode}
+              engine={engine}
+              isPlaying={isPlaying}
+              isBuffering={isBuffering}
+              onTogglePlay={handleTogglePlay}
+              onClose={handleClosePlayer}
+            />
           )}
         </div>
         {manageModal}
@@ -617,16 +615,14 @@ export default function App() {
             aiReady={llmReady}
           />
           {currentEpisode && (
-            <Suspense fallback={null}>
-              <PodcastPlayer
-                episode={currentEpisode}
-                engine={engine}
-                isPlaying={isPlaying}
-                isBuffering={isBuffering}
-                onTogglePlay={handleTogglePlay}
-                onClose={handleClosePlayer}
-              />
-            </Suspense>
+            <PodcastPlayer
+              episode={currentEpisode}
+              engine={engine}
+              isPlaying={isPlaying}
+              isBuffering={isBuffering}
+              onTogglePlay={handleTogglePlay}
+              onClose={handleClosePlayer}
+            />
           )}
         </div>
         {manageModal}

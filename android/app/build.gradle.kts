@@ -23,6 +23,10 @@ android {
         versionCode = 2
         versionName = "0.2.0"
 
+        ndk {
+            abiFilters += listOf("arm64-v8a")
+        }
+
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -83,6 +87,8 @@ dependencies {
     implementation(libs.androidx.media3.session)
     implementation(libs.androidx.media3.database)
     implementation(libs.androidx.media3.datasource.okhttp)
+    implementation(libs.androidx.media3.datasource.cronet)
+    implementation(libs.chromium.cronet.embedded)
     implementation(libs.androidx.media3.common)
     implementation(libs.androidx.work.runtime.ktx)
     implementation(libs.okhttp)

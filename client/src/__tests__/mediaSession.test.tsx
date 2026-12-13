@@ -164,4 +164,13 @@ describe('podcast lock-screen controls', () => {
     expect(ms.handlers.size).toBe(0);
     expect(ms.setPositionState).not.toHaveBeenCalled();
   });
+
+  it('swallows MediaSession setPositionState errors instead of crashing the player', () => {
+    ms.setPositionState.mockImplementation(() => {
+      throw new TypeError('invalid position state');
+    });
+
+    expect(() => renderPlayer()).not.toThrow();
+    expect(screen.getByText('Episode & Friends')).toBeInTheDocument();
+  });
 });

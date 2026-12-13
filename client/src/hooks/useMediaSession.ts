@@ -62,7 +62,11 @@ export function useMediaSession({
 
   useEffect(() => {
     if (!ms || typeof MediaMetadata === 'undefined') return;
-    ms.metadata = new MediaMetadata({ title, artist, artwork: ARTWORK });
+    try {
+      ms.metadata = new MediaMetadata({ title, artist, artwork: ARTWORK });
+    } catch {
+      /* unsupported metadata fields */
+    }
   }, [ms, title, artist]);
 
   useEffect(() => {
@@ -76,11 +80,15 @@ export function useMediaSession({
   useEffect(() => {
     if (!ms?.setPositionState) return;
     if (!Number.isFinite(duration) || duration <= 0) return;
-    ms.setPositionState({
-      duration,
-      position: Math.min(Math.max(position, 0), duration),
-      playbackRate: playbackRate > 0 ? playbackRate : 1,
-    });
+    try {
+      ms.setPositionState({
+        duration,
+        position: Math.min(Math.max(Number.isFinite(position) ? position : 0, 0), duration),
+        playbackRate: Number.isFinite(playbackRate) && playbackRate > 0 ? playbackRate : 1,
+      });
+    } catch {
+      /* UA rejected position state (e.g. transient boundary mismatch) */
+    }
   }, [ms, position, duration, playbackRate]);
 
   useEffect(() => {

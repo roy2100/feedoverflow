@@ -2,6 +2,7 @@ import ReactDOM from 'react-dom/client';
 
 import App from './App';
 import DemoBanner, { DEMO_MODE, DEMO_BANNER_HEIGHT } from './components/DemoBanner';
+import ErrorBoundary from './components/ErrorBoundary';
 
 import './index.css';
 
@@ -38,6 +39,8 @@ document.addEventListener('visibilitychange', () => {
 ReactDOM.createRoot(rootEl).render(
   <>
     <DemoBanner />
-    <App />
+    <ErrorBoundary>
+      <App />
+    </ErrorBoundary>
   </>,
 );
