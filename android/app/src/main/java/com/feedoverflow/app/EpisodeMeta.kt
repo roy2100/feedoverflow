@@ -28,17 +28,19 @@ data class EpisodeMeta(
         putString(KEY_AUDIO_DURATION, audioDuration)
     }
 
-    fun toMediaItem(): MediaItem {
-        val metadata = MediaMetadata.Builder()
+    fun toMediaItem(artworkData: ByteArray? = null): MediaItem {
+        val metadataBuilder = MediaMetadata.Builder()
             .setTitle(title)
             .setArtist(feedName)
             .setMediaType(MediaMetadata.MEDIA_TYPE_PODCAST_EPISODE)
             .setExtras(toBundle())
-            .build()
+        if (artworkData != null && artworkData.isNotEmpty()) {
+            metadataBuilder.setArtworkData(artworkData, MediaMetadata.PICTURE_TYPE_FRONT_COVER)
+        }
         return MediaItem.Builder()
             .setMediaId(id)
             .setUri(audioUrl)
-            .setMediaMetadata(metadata)
+            .setMediaMetadata(metadataBuilder.build())
             .build()
     }
 

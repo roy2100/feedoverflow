@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.util.Log
 import android.webkit.CookieManager
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -32,9 +33,15 @@ class NotificationPollWorker(
         if (!NativePushPrefs.isEnabled(ctx)) return Result.success()
 
         val origin = ServerPrefs.extractOrigin(ServerPrefs.getServerUrl(ctx))
-            ?: return Result.success()
+            ?: run {
+                Log.w(TAG, "skip: invalid server origin")
+                return Result.success()
+            }
         val cookie = runCatching { CookieManager.getInstance().getCookie(origin) }.getOrNull()
-        if (cookie.isNullOrBlank()) return Result.success()
+        if (cookie.isNullOrBlank()) {
+            Log.w(TAG, "skip: missing session cookie for $origin")
+            return Result.success()
+        }
 
         val enabledAtMs = NativePushPrefs.getEnabledAtMs(ctx)
         val watermarkMs = NativePushPrefs.getWatermarkMs(ctx)
@@ -48,7 +55,10 @@ class NotificationPollWorker(
 
         val bodyText = fetchNotificationsJson(ctx, url, cookie) ?: return Result.success()
 
-        val parsed = NotificationPollLogic.parseResponse(bodyText) ?: return Result.success()
+        val parsed = NotificationPollLogic.parseResponse(bodyText) ?: run {
+            Log.w(TAG, "skip: failed to parse notifications JSON")
+            return Result.success()
+        }
         val update = NotificationPollLogic.reconcile(
             response = parsed,
             currentWatermarkMs = watermarkMs,
@@ -63,6 +73,7 @@ class NotificationPollWorker(
         }
 
         if (!canPostNotifications(ctx)) {
+            Log.w(TAG, "skip: POST_NOTIFICATIONS not granted or notifications disabled")
             return Result.success()
         }
 
@@ -71,6 +82,7 @@ class NotificationPollWorker(
         for (item in update.newItems) {
             postItemNotification(ctx, manager, item)
         }
+        Log.i(TAG, "posted ${update.newItems.size} notification(s)")
         return Result.success()
     }
 
@@ -128,6 +140,7 @@ class NotificationPollWorker(
 
     companion object {
         const val CHANNEL_ID = "feed_updates"
+        private const val TAG = "NotificationPoll"
         private const val NOTIFICATION_GROUP = "feedoverflow_feed_updates"
         private const val NOTIFICATIONS_API_PATH = "/api/notifications/since"
         private const val CONNECT_TIMEOUT_MS = 15_000
@@ -147,10 +160,12 @@ class NotificationPollWorker(
                 val code = conn.responseCode
                 if (code !in 200..299) {
                     // Best-effort (including 401 on expired session): never retry-loop aggressively.
+                    Log.w(TAG, "poll HTTP $code for $url")
                     return null
                 }
                 conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                Log.w(TAG, "poll request failed for $url", e)
                 null
             } finally {
                 conn?.disconnect()

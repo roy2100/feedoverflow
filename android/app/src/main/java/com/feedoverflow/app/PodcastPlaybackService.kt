@@ -2,12 +2,15 @@ package com.feedoverflow.app
 
 import android.app.PendingIntent
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import androidx.annotation.OptIn
+import androidx.core.content.ContextCompat
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.PlaybackException
@@ -29,6 +32,7 @@ import androidx.media3.session.SessionError
 import androidx.media3.session.SessionResult
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
+import java.io.ByteArrayOutputStream
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
@@ -47,6 +51,7 @@ class PodcastPlaybackService : MediaSessionService() {
     private var wasPlaying = false
     private var skipSilenceEnabled = false
     private var sleepTimerState: SleepTimerState = SleepTimerState.OFF
+    private val defaultArtworkData: ByteArray? by lazy { loadAppArtworkPng() }
 
     private val progressTickRunnable = object : Runnable {
         override fun run() {
@@ -335,7 +340,7 @@ class PodcastPlaybackService : MediaSessionService() {
         progressReporter.resetClearedState()
         mediaSession?.setSessionActivity(buildSessionActivityIntent(episode.id))
 
-        activePlayer.setMediaItem(episode.toMediaItem(), startPosMs)
+        activePlayer.setMediaItem(episode.toMediaItem(defaultArtworkData), startPosMs)
         activePlayer.setPlaybackSpeed(speed)
         activePlayer.prepare()
         activePlayer.play()
@@ -416,6 +421,28 @@ class PodcastPlaybackService : MediaSessionService() {
         progressReporter.report(resolveServerOrigin(), episode.id, posSec, durSec)
     }
 
+    private fun loadAppArtworkPng(): ByteArray? = runCatching {
+        val bg = ContextCompat.getDrawable(this, R.drawable.ic_launcher_background)
+        val fg = ContextCompat.getDrawable(this, R.drawable.ic_launcher_foreground)
+        if (bg == null && fg == null) return@runCatching null
+        val bitmap = Bitmap.createBitmap(ARTWORK_SIZE_PX, ARTWORK_SIZE_PX, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        bg?.apply {
+            setBounds(0, 0, ARTWORK_SIZE_PX, ARTWORK_SIZE_PX)
+            draw(canvas)
+        }
+        fg?.apply {
+            setBounds(0, 0, ARTWORK_SIZE_PX, ARTWORK_SIZE_PX)
+            draw(canvas)
+        }
+        val out = ByteArrayOutputStream()
+        bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+        bitmap.recycle()
+        out.toByteArray()
+    }.onFailure { err ->
+        Log.w(TAG, "Failed to render default podcast artwork", err)
+    }.getOrNull()
+
     private fun resolveServerOrigin(): String? {
         return serverOrigin ?: ServerPrefs.extractOrigin(ServerPrefs.getServerUrl(this)).also {
             serverOrigin = it
@@ -467,6 +494,7 @@ class PodcastPlaybackService : MediaSessionService() {
         val SESSION_CMD_SET_SLEEP_TIMER = SessionCommand(CMD_SET_SLEEP_TIMER, Bundle.EMPTY)
 
         private const val TAG = "PodcastPlayback"
+        private const val ARTWORK_SIZE_PX = 256
         private const val CONNECT_TIMEOUT_MS = 15_000
         private const val READ_TIMEOUT_MS = 30_000
         private const val REQUEST_CODE_SESSION_ACTIVITY = 1001
