@@ -1,4 +1,4 @@
-import { Check, Trash2, Pencil, Plus, Layers } from 'lucide-react';
+import { Check, Trash2, Pencil, Plus, Folder } from 'lucide-react';
 import { useState } from 'react';
 
 import { useIsMobile } from '../hooks/useIsMobile';
@@ -125,7 +125,11 @@ function CollectionRow({ collection, feeds, isMobile, onEdit, onDelete }: Collec
         gap: 10,
       }}
     >
-      <Layers size={13} style={{ color: '#3B9E6E', flexShrink: 0, marginTop: 2 }} />
+      <Folder
+        size={14}
+        strokeWidth={1.75}
+        style={{ color: 'var(--accent)', flexShrink: 0, marginTop: 2 }}
+      />
       <div style={{ flex: 1, minWidth: 0 }}>
         <div style={{ fontSize: 'var(--text-md)', color: 'var(--text-primary)' }}>
           {collection.name}

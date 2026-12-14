@@ -7,21 +7,23 @@
 }
 
 :root {
-  --bg: #f9f9f7;
-  --bg-panel: #f3f3f0;
-  --bg-surface-subtle: #f5f5f2;
-  --bg-hover: #eaeae5;
-  --bg-selected: #e3e3dd;
+  --bg: #fbf8fc;
+  --bg-panel: #f6f2f7;
+  --bg-surface-subtle: #f6f2f7;
+  --bg-hover: #f0edf1;
+  --bg-selected: rgba(217, 225, 224, 0.7);
   --bg-reader: #ffffff;
-  --border: #d6d6d0;
-  --border-light: #e5e5df;
-  --text-primary: #141413;
-  --text-secondary: #2e2e2b;
-  --text-tertiary: #5e5e59;
-  --accent: #14534f;
-  --accent-light: #1e6f6a;
-  --red: #c53030;
-  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.06);
+  --border: rgba(191, 200, 199, 0.6);
+  --border-light: rgba(191, 200, 199, 0.4);
+  --text-primary: #1b1b1e;
+  --text-secondary: #3f4947;
+  --text-tertiary: #6f7978;
+  --accent: #004642;
+  --accent-light: #1b5e5a;
+  --red: #ba1a1a;
+  --selection-bg: #afeee9;
+  --selection-text: #00201e;
+  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.05);
   /* The only sizes the UI uses; docs/plan-style-scale.md. */
   --text-xs: 11px;
   --text-sm: 12px;
@@ -112,8 +114,8 @@ body {
 }
 
 ::selection {
-  background: var(--bg-selected);
-  color: var(--text-primary);
+  background: var(--selection-bg);
+  color: var(--selection-text);
 }
 
 /* Disable text selection across the UI chrome (sidebar, list, headers);

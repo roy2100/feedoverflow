@@ -682,7 +682,7 @@ export default function ArticleReader({
           // Horizontal padding scales with the pane: a fixed 48px eats a third of a
           // narrow (un-maximized) reader column, so it only reaches 48 once the pane
           // is wide enough to spare it.
-          padding: isMobile ? '24px 20px 72px' : '40px clamp(24px, 5%, 56px) 80px',
+          padding: isMobile ? '24px 20px 72px' : '48px clamp(28px, 5%, 56px) 80px',
         }}
       >
         {/* Feed name */}
@@ -720,11 +720,11 @@ export default function ArticleReader({
         {article.titleZh?.trim() && (
           <div
             style={{
-              fontSize: isMobile ? 'var(--text-md)' : 'var(--text-lg)',
+              fontSize: isMobile ? 'var(--text-md)' : 'var(--text-prose)',
               lineHeight: 1.5,
               color: 'var(--text-secondary)',
               opacity: 0.85,
-              marginBottom: 16,
+              marginBottom: 20,
             }}
           >
             {decodeEntities(article.title)}
@@ -739,8 +739,8 @@ export default function ArticleReader({
             gap: isMobile ? 10 : 16,
             // The body's own line-height (1.85) already adds ~7px of half-leading above
             // the first line, so the visual gap under the rule reads larger than this.
-            marginBottom: 28,
-            paddingBottom: 16,
+            marginBottom: 32,
+            paddingBottom: 20,
             borderBottom: '1px solid var(--border-light)',
             // Desktop keeps byline and actions on one line: with `wrap`, flex breaks
             // lines on content size *before* shrinking, so the actions group jumped to
@@ -824,12 +824,30 @@ export default function ArticleReader({
                 <Star size={15} fill={article.isStarred ? '#F5C518' : 'none'} strokeWidth={1.5} />
               </button>
               <ActionMenu items={menuItems} iconSize={15} />
+              {article.link && (
+                <div
+                  style={{
+                    width: 1,
+                    height: 16,
+                    background: 'var(--border)',
+                    margin: '0 2px',
+                    flexShrink: 0,
+                  }}
+                />
+              )}
               {article.link && !fullContent && (
                 <button
                   onClick={handleFetchFull}
                   title="从原始网页提取全文"
-                  style={{ ...textActionStyle, ...clusterGap, color: 'var(--text-tertiary)' }}
-                  className="hover-accent"
+                  style={{
+                    ...textActionStyle,
+                    background: 'var(--bg-selected)',
+                    color: 'var(--accent)',
+                    fontWeight: 'var(--weight-medium)',
+                    padding: '4px 10px',
+                    borderRadius: 'var(--radius-md)',
+                  }}
+                  className="hover-bg-strong"
                 >
                   <AlignLeft size={11} />
                   全文
@@ -839,8 +857,8 @@ export default function ArticleReader({
                 <span
                   style={{
                     ...textActionStyle,
-                    ...clusterGap,
                     color: 'var(--text-tertiary)',
+                    padding: '4px 10px',
                     cursor: 'default',
                   }}
                 >
@@ -864,11 +882,13 @@ export default function ArticleReader({
                   title="恢复 RSS 原文"
                   style={{
                     ...textActionStyle,
-                    ...clusterGap,
+                    background: 'var(--bg-selected)',
                     color: 'var(--accent)',
-                    opacity: 0.8,
+                    fontWeight: 'var(--weight-medium)',
+                    padding: '4px 10px',
+                    borderRadius: 'var(--radius-md)',
                   }}
-                  className="hover-opaque"
+                  className="hover-bg-strong"
                 >
                   <Check size={11} />
                   全文
@@ -879,8 +899,13 @@ export default function ArticleReader({
                   href={article.link}
                   target="_blank"
                   rel="noopener noreferrer"
-                  style={{ ...textActionStyle, color: 'var(--accent)', opacity: 0.8 }}
-                  className="hover-opaque"
+                  style={{
+                    ...textActionStyle,
+                    color: 'var(--text-secondary)',
+                    padding: '4px 10px',
+                    borderRadius: 'var(--radius-md)',
+                  }}
+                  className="hover-bg"
                 >
                   {/* Icon first, matching 全文 — both text actions read icon → label. */}
                   <svg width="11" height="11" viewBox="0 0 12 12" fill="none">
@@ -1524,15 +1549,8 @@ const textActionStyle: React.CSSProperties = {
   gap: 4,
   textDecoration: 'none',
   whiteSpace: 'nowrap',
-  transition: 'color 0.15s, opacity 0.15s',
+  transition: 'color 0.15s, background 0.15s, opacity 0.15s',
 };
-
-// Applied to whichever 全文 state renders — the first of the two text actions — to open
-// the seam between the icon cluster and the text pair. The icon buttons carry 4px of
-// their own padding, so their glyphs already sit 18px apart (4 + gap 10 + 4); the text
-// actions have none, which puts them 10px apart. 10px extra here makes the seam 24px —
-// wider than either cluster's internal rhythm, so the two groups read as two groups.
-const clusterGap: React.CSSProperties = { marginLeft: 10 };
 
 // Dates shrink last (flexShrink 1 against the byline's 100) and ellipsize rather than
 // being chopped mid-glyph by the group's overflow: hidden.
@@ -1559,7 +1577,7 @@ if (typeof document !== 'undefined') {
     const style = document.createElement('style');
     style.id = id;
     style.textContent = `
-      .rss-article p { margin-bottom: 1.25em; }
+      .rss-article p { margin-bottom: 1.4em; }
       /* The meta rule above already sets the gap; a leading margin (or a heading's
          margin-top) would stack on top of it and open a blank band. */
       .rss-article > :first-child { margin-top: 0; }

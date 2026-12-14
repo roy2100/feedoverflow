@@ -186,7 +186,7 @@ export default function ArticleList({
         )}
         <h2
           style={{
-            fontSize: isMobile ? 'var(--text-prose)' : 'var(--text-lg)',
+            fontSize: isMobile ? 'var(--text-prose)' : 'var(--text-xl)',
             fontWeight: 'var(--weight-semibold)',
             color: 'var(--text-primary)',
             overflow: 'hidden',
@@ -339,10 +339,10 @@ function ArticleItem({
   'data-id': dataId,
 }: ArticleItemProps) {
   const titleStyle: React.CSSProperties = {
-    fontSize: isMobile ? 'var(--text-lg)' : 'var(--text-md)',
+    fontSize: 'var(--text-lg)',
     fontWeight: 'var(--weight-regular)',
     color: 'var(--text-primary)',
-    lineHeight: 1.5,
+    lineHeight: 1.45,
     display: '-webkit-box',
     WebkitLineClamp: 2,
     WebkitBoxOrient: 'vertical',
@@ -350,7 +350,7 @@ function ArticleItem({
   };
   const timeStyle: React.CSSProperties = {
     fontSize: 'var(--text-xs)',
-    color: selected ? 'var(--text-secondary)' : 'var(--text-tertiary)',
+    color: selected ? 'var(--accent)' : 'var(--text-tertiary)',
     fontVariantNumeric: 'tabular-nums',
     flexShrink: 0,
   };
@@ -371,8 +371,8 @@ function ArticleItem({
       className={!selected && !isMobile ? 'hover-bg' : undefined}
       style={{
         position: 'relative',
-        padding: isMobile ? '14px 16px' : '12px 14px',
-        marginBottom: isMobile ? 0 : 2,
+        padding: isMobile ? '14px 16px' : '14px 14px',
+        marginBottom: isMobile ? 0 : 4,
         ...(isMobile ? {} : { borderRadius: 'var(--radius-md)' }),
         background: selected ? 'var(--bg-selected)' : 'transparent',
         borderBottom: isMobile

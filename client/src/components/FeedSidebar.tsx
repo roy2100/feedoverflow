@@ -1,13 +1,13 @@
 import {
   RefreshCw,
   Plus,
-  Sun,
+  Calendar,
   Star,
-  List,
+  FileText,
   Podcast,
   History,
   Rss,
-  Layers,
+  Folder,
   SquarePen,
   SlidersHorizontal,
   PanelLeft,
@@ -26,14 +26,14 @@ function FeedIcon({ url }: { url: string }) {
   const [failed, setFailed] = useState(false);
   const domain = faviconDomain(url);
   if (failed || !domain) {
-    return <Rss size={13} style={{ color: 'var(--text-tertiary)' }} />;
+    return <Rss size={15} strokeWidth={1.75} style={{ color: 'var(--text-tertiary)' }} />;
   }
   return (
     <img
       src={`/api/favicon?domain=${domain}`}
       alt=""
-      width={14}
-      height={14}
+      width={16}
+      height={16}
       style={{ borderRadius: 'var(--radius-xs)', objectFit: 'contain', flexShrink: 0 }}
       onError={() => setFailed(true)}
     />
@@ -165,8 +165,8 @@ export default function FeedSidebar({
       {/* Header */}
       <div
         style={{
-          padding: isMobile ? '16px 16px 14px' : '14px 14px 12px',
-          borderBottom: '1px solid var(--border-light)',
+          padding: isMobile ? '16px 16px 14px' : '16px 14px 12px',
+          borderBottom: isMobile ? '1px solid var(--border-light)' : 'none',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
@@ -175,12 +175,12 @@ export default function FeedSidebar({
         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
           {!isMobile && onToggleSidebar && (
             <IconBtn onClick={onToggleSidebar} title="收起侧边栏">
-              <PanelLeft size={14} />
+              <PanelLeft size={15} strokeWidth={1.75} />
             </IconBtn>
           )}
           <span
             style={{
-              fontSize: isMobile ? 'var(--text-xl)' : 'var(--text-lg)',
+              fontSize: 'var(--text-xl)',
               fontWeight: 'var(--weight-semibold)',
               letterSpacing: '-0.01em',
               color: 'var(--text-primary)',
@@ -191,17 +191,17 @@ export default function FeedSidebar({
         </div>
         <div style={{ display: 'flex', gap: isMobile ? 8 : 2 }}>
           <IconBtn onClick={onRefresh} title="刷新">
-            <RefreshCw size={isMobile ? 17 : 14} />
+            <RefreshCw size={isMobile ? 17 : 15} strokeWidth={1.75} />
           </IconBtn>
           {/* Not a gear: the gear is 设置 in the footer, and two of them meant two
               different things. This one manages content — 订阅源 and 合集. */}
           {onOpenManageModal && (
             <IconBtn onClick={onOpenManageModal} title="管理订阅源与合集">
-              <SquarePen size={isMobile ? 17 : 14} />
+              <SquarePen size={isMobile ? 17 : 15} strokeWidth={1.75} />
             </IconBtn>
           )}
           <IconBtn onClick={onOpenAddModal} title="添加订阅">
-            <Plus size={isMobile ? 17 : 14} />
+            <Plus size={isMobile ? 17 : 15} strokeWidth={1.75} />
           </IconBtn>
         </div>
       </div>
@@ -211,7 +211,7 @@ export default function FeedSidebar({
         <form
           onSubmit={handleSubmit}
           style={{
-            padding: isMobile ? '12px 16px 6px' : '12px 12px 8px',
+            padding: isMobile ? '12px 16px 6px' : '2px 12px 12px',
             position: 'relative',
             display: 'flex',
             alignItems: 'center',
@@ -311,40 +311,35 @@ export default function FeedSidebar({
         <NavItem
           isMobile={isMobile}
           label="今日"
-          icon={<Sun size={isMobile ? 16 : 13} strokeWidth={2} />}
-          iconColor="#F5A623"
+          icon={<Calendar size={isMobile ? 17 : 15} strokeWidth={1.75} />}
           selected={hlType === 'today'}
           onClick={() => onSelectView({ type: 'today' })}
         />
         <NavItem
           isMobile={isMobile}
           label="全部"
-          icon={<List size={isMobile ? 16 : 13} strokeWidth={2} />}
-          iconColor="var(--text-secondary)"
+          icon={<FileText size={isMobile ? 17 : 15} strokeWidth={1.75} />}
           selected={hlType === 'all'}
           onClick={() => onSelectView({ type: 'all' })}
         />
         <NavItem
           isMobile={isMobile}
           label="收藏"
-          icon={<Star size={isMobile ? 16 : 13} strokeWidth={2} />}
-          iconColor="#F5C518"
+          icon={<Star size={isMobile ? 17 : 15} strokeWidth={1.75} />}
           selected={hlType === 'starred'}
           onClick={() => onSelectView({ type: 'starred' })}
         />
         <NavItem
           isMobile={isMobile}
           label="播客"
-          icon={<Podcast size={isMobile ? 16 : 13} strokeWidth={2} />}
-          iconColor="#8E5BD9"
+          icon={<Podcast size={isMobile ? 17 : 15} strokeWidth={1.75} />}
           selected={hlType === 'podcast'}
           onClick={() => onSelectView({ type: 'podcast' })}
         />
         <NavItem
           isMobile={isMobile}
           label="最近阅读"
-          icon={<History size={isMobile ? 16 : 13} strokeWidth={2} />}
-          iconColor="var(--text-secondary)"
+          icon={<History size={isMobile ? 17 : 15} strokeWidth={1.75} />}
           selected={hlType === 'history'}
           onClick={() => onSelectView({ type: 'history' })}
         />
@@ -353,15 +348,19 @@ export default function FeedSidebar({
             订阅源 below: creating and editing them lives in the 管理 modal's 合集
             tab, so an empty section has nothing to offer and doesn't render. */}
         {collections.length > 0 && (
-          <SectionLabel style={{ marginTop: 14 }}>合集 ({collections.length})</SectionLabel>
+          <SectionLabel style={{ marginTop: 20 }}>合集 ({collections.length})</SectionLabel>
         )}
         {collections.map((collection) => (
           <NavItem
             key={collection.id}
             isMobile={isMobile}
             label={collection.name}
-            icon={<Layers size={isMobile ? 16 : 13} strokeWidth={2} />}
-            iconColor="#3B9E6E"
+            icon={<Folder size={isMobile ? 17 : 15} strokeWidth={1.75} />}
+            iconColor={
+              hlType === 'collection' && hlCollectionId === collection.id
+                ? 'var(--accent)'
+                : 'var(--text-tertiary)'
+            }
             selected={hlType === 'collection' && hlCollectionId === collection.id}
             onClick={() => onSelectView({ type: 'collection', collection })}
           />
@@ -369,7 +368,7 @@ export default function FeedSidebar({
 
         {/* Feed list */}
         {activeFeeds.length > 0 && (
-          <SectionLabel style={{ marginTop: 14 }}>订阅源 ({activeFeeds.length})</SectionLabel>
+          <SectionLabel style={{ marginTop: 20 }}>订阅源 ({activeFeeds.length})</SectionLabel>
         )}
         {activeFeeds.map((feed) => {
           const isSelected = hlType === 'feed' && hlFeedId === feed.id;
@@ -397,7 +396,7 @@ export default function FeedSidebar({
                 display: 'flex',
                 alignItems: 'center',
                 gap: 4,
-                marginTop: 14,
+                marginTop: 20,
                 padding: '4px 16px 6px',
                 fontSize: 'var(--text-xs)',
                 fontWeight: 'var(--weight-semibold)',
@@ -454,7 +453,7 @@ export default function FeedSidebar({
           </span>
           {onOpenSettings && (
             <IconBtn onClick={onOpenSettings} title="设置">
-              <SlidersHorizontal size={13} />
+              <SlidersHorizontal size={15} strokeWidth={1.75} />
             </IconBtn>
           )}
         </div>
@@ -553,14 +552,10 @@ function NavItem({
         gap: isMobile ? 12 : 10,
         ...(isMobile ? {} : { borderRadius: 'var(--radius-md)' }),
         background: hl ? 'var(--bg-selected)' : 'transparent',
-        color: hl
-          ? 'var(--text-primary)'
-          : muted
-            ? 'var(--text-tertiary)'
-            : 'var(--text-secondary)',
+        color: hl ? 'var(--accent)' : muted ? 'var(--text-tertiary)' : 'var(--text-secondary)',
         opacity: muted && !hl ? 0.8 : 1,
         fontSize: isMobile ? 'var(--text-xl)' : 'var(--text-md)',
-        fontWeight: 'var(--weight-regular)',
+        fontWeight: hl ? 'var(--weight-medium)' : 'var(--weight-regular)',
         textAlign: 'left',
         border: 'none',
         cursor: 'default',
