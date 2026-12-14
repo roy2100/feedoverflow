@@ -12,6 +12,7 @@ import {
   Download,
   Archive,
   ArchiveRestore,
+  MoreHorizontal,
 } from 'lucide-react';
 import { useState, useEffect, useRef, type CSSProperties } from 'react';
 
@@ -86,9 +87,13 @@ interface FeedsPanelProps {
 // The 订阅源 tab of ManageModal. The shell owns the frame, the title and the
 // close button; this is only the body.
 export default function FeedsPanel({ feeds, onDelete, onUpdate, onAdd }: FeedsPanelProps) {
+  const isMobile = useIsMobile();
   // Only one row can be mid-toggle or showing a push error at a time.
   const [pushBusy, setPushBusy] = useState<string | null>(null);
   const [pushError, setPushError] = useState<{ feedId: string; message: string } | null>(null);
+  // Mobile rows collapse secondary actions behind a per-row toggle so the feed
+  // title is not crushed to a single character on narrow screens.
+  const [expandedFeedId, setExpandedFeedId] = useState<string | null>(null);
   const [device, setDevice] = useState<DeviceState>('checking');
   const [devices, setDevices] = useState<number | null>(null);
   const [deviceBusy, setDeviceBusy] = useState(false);
@@ -238,7 +243,7 @@ export default function FeedsPanel({ feeds, onDelete, onUpdate, onAdd }: FeedsPa
       </div>
 
       {/* Feed list */}
-      <div style={{ overflowY: 'auto', flex: 1, padding: '8px 16px' }}>
+      <div style={{ overflowY: 'auto', flex: 1, padding: isMobile ? '8px 12px' : '8px 16px' }}>
         {feeds.length === 0 ? (
           <p
             style={{
@@ -256,6 +261,9 @@ export default function FeedsPanel({ feeds, onDelete, onUpdate, onAdd }: FeedsPa
               <FeedRow
                 key={feed.id}
                 feed={feed}
+                isMobile={isMobile}
+                expanded={expandedFeedId === feed.id}
+                onToggleExpand={() => setExpandedFeedId((id) => (id === feed.id ? null : feed.id))}
                 onDelete={onDelete}
                 onUpdate={onUpdate}
                 onTogglePush={handleTogglePush}
@@ -281,6 +289,11 @@ export default function FeedsPanel({ feeds, onDelete, onUpdate, onAdd }: FeedsPa
                   <FeedRow
                     key={feed.id}
                     feed={feed}
+                    isMobile={isMobile}
+                    expanded={expandedFeedId === feed.id}
+                    onToggleExpand={() =>
+                      setExpandedFeedId((id) => (id === feed.id ? null : feed.id))
+                    }
                     onDelete={onDelete}
                     onUpdate={onUpdate}
                     onTogglePush={handleTogglePush}
@@ -418,6 +431,9 @@ function deviceLabel(state: DeviceState, devices: number | null, anyFeedOn: bool
 
 interface FeedRowProps {
   feed: Feed;
+  isMobile: boolean;
+  expanded: boolean;
+  onToggleExpand: () => void;
   onDelete: (feedId: string) => Promise<void>;
   onUpdate: (feedId: string, patch: FeedPatch) => Promise<void>;
   onTogglePush: (feed: Feed, next: boolean) => Promise<void>;
@@ -425,9 +441,17 @@ interface FeedRowProps {
   pushError: string | null;
 }
 
-function FeedRow({ feed, onDelete, onUpdate, onTogglePush, pushBusy, pushError }: FeedRowProps) {
-  // Touch devices get larger action targets.
-  const isMobile = useIsMobile();
+function FeedRow({
+  feed,
+  isMobile,
+  expanded,
+  onToggleExpand,
+  onDelete,
+  onUpdate,
+  onTogglePush,
+  pushBusy,
+  pushError,
+}: FeedRowProps) {
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(feed.name);
   const [url, setUrl] = useState(feed.url);
@@ -482,6 +506,10 @@ function FeedRow({ feed, onDelete, onUpdate, onTogglePush, pushBusy, pushError }
     disarm();
     void onDelete(feed.id);
   };
+
+  useEffect(() => {
+    if (!expanded) disarm();
+  }, [expanded]);
 
   useEffect(
     () => () => {
@@ -547,7 +575,8 @@ function FeedRow({ feed, onDelete, onUpdate, onTogglePush, pushBusy, pushError }
         style={{
           display: 'flex',
           flexDirection: 'column',
-          padding: '8px 20px',
+          padding: isMobile ? '8px 10px' : '8px 20px',
+          borderRadius: 'var(--radius-md)',
           gap: 6,
           background: 'var(--bg-hover)',
         }}
@@ -570,8 +599,8 @@ function FeedRow({ feed, onDelete, onUpdate, onTogglePush, pushBusy, pushError }
             disabled={saving || !name.trim() || !url.trim()}
             title="保存"
             style={{
-              width: 26,
-              height: 26,
+              width: isMobile ? 32 : 26,
+              height: isMobile ? 32 : 26,
               borderRadius: 'var(--radius-sm)',
               flexShrink: 0,
               display: 'flex',
@@ -589,8 +618,8 @@ function FeedRow({ feed, onDelete, onUpdate, onTogglePush, pushBusy, pushError }
             onClick={handleCancel}
             title="取消"
             style={{
-              width: 26,
-              height: 26,
+              width: isMobile ? 32 : 26,
+              height: isMobile ? 32 : 26,
               borderRadius: 'var(--radius-sm)',
               flexShrink: 0,
               display: 'flex',
@@ -666,56 +695,69 @@ function FeedRow({ feed, onDelete, onUpdate, onTogglePush, pushBusy, pushError }
         flexWrap: 'wrap',
         padding: '10px 8px',
         borderRadius: 'var(--radius-md)',
-        gap: 12,
+        gap: isMobile ? 8 : 12,
+        background: isMobile && expanded ? 'var(--bg-hover)' : undefined,
         opacity: archived ? 0.65 : 1,
         transition: 'background 0.12s',
       }}
     >
       <span
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          flexShrink: 0,
-        }}
-      >
-        <FeedIcon url={feed.url} />
-      </span>
-      <span
+        onClick={isMobile ? onToggleExpand : undefined}
         style={{
           flex: 1,
           minWidth: 0,
           display: 'flex',
-          alignItems: 'baseline',
-          gap: 8,
+          alignItems: 'center',
+          gap: isMobile ? 8 : 12,
+          cursor: isMobile ? 'pointer' : undefined,
         }}
       >
         <span
           style={{
-            fontSize: 'var(--text-lg)',
-            fontWeight: 'var(--weight-medium)',
-            color: archived ? 'var(--text-secondary)' : 'var(--text-primary)',
-            overflow: 'hidden',
-            textOverflow: 'ellipsis',
-            whiteSpace: 'nowrap',
-            minWidth: 0,
+            display: 'flex',
+            alignItems: 'center',
+            flexShrink: 0,
           }}
         >
-          {feed.name}
+          <FeedIcon url={feed.url} />
         </span>
-        {feed.latest_article_at && (
-          <time
-            dateTime={new Date(feed.latest_article_at).toISOString()}
-            title={`最新文章发布时间：${new Date(feed.latest_article_at).toLocaleString('zh-CN')}`}
+        <span
+          style={{
+            flex: 1,
+            minWidth: 0,
+            display: 'flex',
+            alignItems: 'baseline',
+            gap: isMobile ? 6 : 8,
+          }}
+        >
+          <span
             style={{
-              fontSize: 'var(--text-sm)',
-              color: 'var(--text-secondary)',
-              flexShrink: 0,
+              fontSize: 'var(--text-lg)',
+              fontWeight: 'var(--weight-medium)',
+              color: archived ? 'var(--text-secondary)' : 'var(--text-primary)',
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
               whiteSpace: 'nowrap',
+              minWidth: 0,
             }}
           >
-            {formatFeedArticleDate(feed.latest_article_at)}
-          </time>
-        )}
+            {feed.name}
+          </span>
+          {feed.latest_article_at && (
+            <time
+              dateTime={new Date(feed.latest_article_at).toISOString()}
+              title={`最新文章发布时间：${new Date(feed.latest_article_at).toLocaleString('zh-CN')}`}
+              style={{
+                fontSize: 'var(--text-sm)',
+                color: 'var(--text-secondary)',
+                flexShrink: 0,
+                whiteSpace: 'nowrap',
+              }}
+            >
+              {formatFeedArticleDate(feed.latest_article_at)}
+            </time>
+          )}
+        </span>
       </span>
       <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
         {!archived && (
@@ -735,56 +777,134 @@ function FeedRow({ feed, onDelete, onUpdate, onTogglePush, pushBusy, pushError }
             )}
           </ActionBtn>
         )}
-        <ActionBtn
-          onClick={handleCopy}
-          title={copied ? '已复制' : '复制链接'}
-          color={copied ? 'var(--accent)' : 'var(--text-secondary)'}
-          hoverColor="var(--accent)"
-          isMobile={isMobile}
-        >
-          {copied ? (
-            <CopyCheck size={15} strokeWidth={1.75} />
-          ) : (
-            <Copy size={15} strokeWidth={1.75} />
-          )}
-        </ActionBtn>
-        <ActionBtn
-          onClick={() => setEditing(true)}
-          title="编辑"
-          color="var(--text-secondary)"
-          hoverColor="var(--accent)"
-          isMobile={isMobile}
-        >
-          <Pencil size={15} strokeWidth={1.75} />
-        </ActionBtn>
-        <ActionBtn
-          onClick={handleToggleArchive}
-          title={archived ? '取消归档' : '归档（停止更新，保留历史）'}
-          color={archived ? 'var(--accent)' : 'var(--text-secondary)'}
-          hoverColor="var(--accent)"
-          isMobile={isMobile}
-        >
-          {archived ? (
-            <ArchiveRestore size={15} strokeWidth={1.75} />
-          ) : (
-            <Archive size={15} strokeWidth={1.75} />
-          )}
-        </ActionBtn>
-        <ActionBtn
-          onClick={handleDelete}
-          title={confirmingDelete ? '再点一次确认删除' : '删除'}
-          color={confirmingDelete ? 'var(--red)' : 'var(--text-secondary)'}
-          hoverColor="var(--red)"
-          isMobile={isMobile}
-          armed={confirmingDelete}
-        >
-          {confirmingDelete ? (
-            <Check size={15} strokeWidth={1.75} />
-          ) : (
-            <Trash2 size={15} strokeWidth={1.75} />
-          )}
-        </ActionBtn>
+        {isMobile ? (
+          <ActionBtn
+            onClick={onToggleExpand}
+            title="更多操作"
+            ariaExpanded={expanded}
+            color={expanded ? 'var(--text-primary)' : 'var(--text-secondary)'}
+            hoverColor="var(--text-primary)"
+            isMobile={isMobile}
+            armed={expanded}
+          >
+            <MoreHorizontal size={15} strokeWidth={1.75} />
+          </ActionBtn>
+        ) : (
+          <>
+            <ActionBtn
+              onClick={handleCopy}
+              title={copied ? '已复制' : '复制链接'}
+              color={copied ? 'var(--accent)' : 'var(--text-secondary)'}
+              hoverColor="var(--accent)"
+              isMobile={isMobile}
+            >
+              {copied ? (
+                <CopyCheck size={15} strokeWidth={1.75} />
+              ) : (
+                <Copy size={15} strokeWidth={1.75} />
+              )}
+            </ActionBtn>
+            <ActionBtn
+              onClick={() => setEditing(true)}
+              title="编辑"
+              color="var(--text-secondary)"
+              hoverColor="var(--accent)"
+              isMobile={isMobile}
+            >
+              <Pencil size={15} strokeWidth={1.75} />
+            </ActionBtn>
+            <ActionBtn
+              onClick={handleToggleArchive}
+              title={archived ? '取消归档' : '归档（停止更新，保留历史）'}
+              color={archived ? 'var(--accent)' : 'var(--text-secondary)'}
+              hoverColor="var(--accent)"
+              isMobile={isMobile}
+            >
+              {archived ? (
+                <ArchiveRestore size={15} strokeWidth={1.75} />
+              ) : (
+                <Archive size={15} strokeWidth={1.75} />
+              )}
+            </ActionBtn>
+            <ActionBtn
+              onClick={handleDelete}
+              title={confirmingDelete ? '再点一次确认删除' : '删除'}
+              color={confirmingDelete ? 'var(--red)' : 'var(--text-secondary)'}
+              hoverColor="var(--red)"
+              isMobile={isMobile}
+              armed={confirmingDelete}
+            >
+              {confirmingDelete ? (
+                <Check size={15} strokeWidth={1.75} />
+              ) : (
+                <Trash2 size={15} strokeWidth={1.75} />
+              )}
+            </ActionBtn>
+          </>
+        )}
       </div>
+      {isMobile && expanded && (
+        <div
+          style={{
+            flexBasis: '100%',
+            display: 'flex',
+            alignItems: 'center',
+            flexWrap: 'wrap',
+            gap: 6,
+            paddingLeft: 24,
+            paddingTop: 2,
+          }}
+        >
+          <MobileActionBtn
+            onClick={handleCopy}
+            title={copied ? '已复制' : '复制链接'}
+            color={copied ? 'var(--accent)' : 'var(--text-secondary)'}
+          >
+            {copied ? (
+              <CopyCheck size={14} strokeWidth={1.75} />
+            ) : (
+              <Copy size={14} strokeWidth={1.75} />
+            )}
+            <span>{copied ? '已复制' : '复制'}</span>
+          </MobileActionBtn>
+          <MobileActionBtn
+            onClick={() => {
+              onToggleExpand();
+              setEditing(true);
+            }}
+            title="编辑"
+            color="var(--text-secondary)"
+          >
+            <Pencil size={14} strokeWidth={1.75} />
+            <span>编辑</span>
+          </MobileActionBtn>
+          <MobileActionBtn
+            onClick={handleToggleArchive}
+            title={archived ? '取消归档' : '归档（停止更新，保留历史）'}
+            color={archived ? 'var(--accent)' : 'var(--text-secondary)'}
+          >
+            {archived ? (
+              <ArchiveRestore size={14} strokeWidth={1.75} />
+            ) : (
+              <Archive size={14} strokeWidth={1.75} />
+            )}
+            <span>{archived ? '恢复' : '归档'}</span>
+          </MobileActionBtn>
+          <MobileActionBtn
+            onClick={handleDelete}
+            title={confirmingDelete ? '再点一次确认删除' : '删除'}
+            color={confirmingDelete ? 'var(--red)' : 'var(--text-secondary)'}
+            armed={confirmingDelete}
+          >
+            {confirmingDelete ? (
+              <Check size={14} strokeWidth={1.75} />
+            ) : (
+              <Trash2 size={14} strokeWidth={1.75} />
+            )}
+            <span>{confirmingDelete ? '确认删除' : '删除'}</span>
+          </MobileActionBtn>
+        </div>
+      )}
       {pushError && (
         <p
           style={{
@@ -805,6 +925,7 @@ function FeedRow({ feed, onDelete, onUpdate, onTogglePush, pushBusy, pushError }
 interface ActionBtnProps {
   onClick: () => void;
   title: string;
+  ariaExpanded?: boolean;
   color: string;
   hoverColor: string;
   isMobile?: boolean;
@@ -816,6 +937,7 @@ interface ActionBtnProps {
 function ActionBtn({
   onClick,
   title,
+  ariaExpanded,
   color,
   hoverColor,
   isMobile,
@@ -826,6 +948,8 @@ function ActionBtn({
     <button
       onClick={onClick}
       title={title}
+      aria-label={title}
+      aria-expanded={ariaExpanded}
       style={{
         // 24px is a fine mouse target and a poor finger one.
         width: isMobile ? 34 : 24,
@@ -843,6 +967,39 @@ function ActionBtn({
         ...({ '--hover-color': hoverColor } as CSSProperties),
       }}
       className="hover-action"
+    >
+      {children}
+    </button>
+  );
+}
+
+interface MobileActionBtnProps {
+  onClick: () => void;
+  title: string;
+  color: string;
+  armed?: boolean;
+  children: React.ReactNode;
+}
+
+function MobileActionBtn({ onClick, title, color, armed, children }: MobileActionBtnProps) {
+  return (
+    <button
+      onClick={onClick}
+      title={title}
+      style={{
+        display: 'inline-flex',
+        alignItems: 'center',
+        gap: 4,
+        padding: '6px 10px',
+        borderRadius: 'var(--radius-sm)',
+        fontSize: 'var(--text-sm)',
+        fontWeight: 'var(--weight-medium)',
+        color,
+        background: armed ? 'var(--bg-selected)' : 'var(--bg-reader)',
+        border: armed ? '1px solid var(--red)' : '1px solid var(--border-light)',
+        cursor: 'pointer',
+        whiteSpace: 'nowrap',
+      }}
     >
       {children}
     </button>

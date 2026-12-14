@@ -376,3 +376,75 @@ describe('FeedsPanel archive', () => {
     await waitFor(() => expect(onUpdate).toHaveBeenCalledWith('2', { archived: false }));
   });
 });
+
+describe('FeedsPanel mobile layout', () => {
+  const originalWidth = window.innerWidth;
+
+  beforeEach(() => {
+    Object.defineProperty(window, 'innerWidth', {
+      configurable: true,
+      writable: true,
+      value: 390,
+    });
+  });
+
+  afterEach(() => {
+    Object.defineProperty(window, 'innerWidth', {
+      configurable: true,
+      writable: true,
+      value: originalWidth,
+    });
+  });
+
+  it('keeps only push bell and overflow toggle inline until a row is expanded', () => {
+    render(
+      <FeedsPanel
+        feeds={[
+          { id: '1', name: '少数派', url: 'https://sspai.example/rss' },
+          { id: '2', name: 'Hacker News', url: 'https://hn.example/rss' },
+        ]}
+        onDelete={vi.fn()}
+        onUpdate={vi.fn()}
+        onAdd={vi.fn()}
+      />,
+    );
+
+    // Push bell stays one tap away; secondary actions stay folded so feed names fit.
+    expect(screen.getAllByTitle('开启更新推送')).toHaveLength(2);
+    expect(screen.getAllByTitle('更多操作')).toHaveLength(2);
+    expect(screen.queryByTitle('复制链接')).not.toBeInTheDocument();
+    expect(screen.queryByTitle('编辑')).not.toBeInTheDocument();
+    expect(screen.queryByTitle('删除')).not.toBeInTheDocument();
+
+    // Expanding a row reveals its labeled actions; expanding another collapses the first
+    // and disarms any pending delete.
+    fireEvent.click(screen.getAllByTitle('更多操作')[0]);
+    expect(screen.getByTitle('复制链接')).toBeInTheDocument();
+    expect(screen.getByTitle('编辑')).toBeInTheDocument();
+    expect(screen.getByTitle('归档（停止更新，保留历史）')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTitle('删除'));
+    expect(screen.getByTitle('再点一次确认删除')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByText('Hacker News'));
+    expect(screen.queryByTitle('再点一次确认删除')).not.toBeInTheDocument();
+    expect(screen.getByTitle('删除')).toBeInTheDocument();
+  });
+
+  it('collapses the mobile action bar when entering edit mode', () => {
+    render(
+      <FeedsPanel
+        feeds={[{ id: '1', name: '少数派', url: 'https://sspai.example/rss' }]}
+        onDelete={vi.fn()}
+        onUpdate={vi.fn()}
+        onAdd={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(screen.getByTitle('更多操作'));
+    fireEvent.click(screen.getByTitle('编辑'));
+
+    expect(screen.getByPlaceholderText('名称')).toHaveValue('少数派');
+    expect(screen.queryByTitle('复制链接')).not.toBeInTheDocument();
+  });
+});
