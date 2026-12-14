@@ -1,18 +1,15 @@
 package com.feedoverflow.app
 
-import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.os.Build
 import android.util.Log
 import android.webkit.CookieManager
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
-import androidx.core.content.ContextCompat
 import androidx.work.Worker
 import androidx.work.WorkerParameters
 import java.net.HttpURLConnection
@@ -72,7 +69,7 @@ class NotificationPollWorker(
             return Result.success()
         }
 
-        if (!canPostNotifications(ctx)) {
+        if (!NotificationScheduler.canPostNotifications(ctx)) {
             Log.w(TAG, "skip: POST_NOTIFICATIONS not granted or notifications disabled")
             return Result.success()
         }
@@ -84,17 +81,6 @@ class NotificationPollWorker(
         }
         Log.i(TAG, "posted ${update.newItems.size} notification(s)")
         return Result.success()
-    }
-
-    private fun canPostNotifications(ctx: Context): Boolean {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            val granted = ContextCompat.checkSelfPermission(
-                ctx,
-                Manifest.permission.POST_NOTIFICATIONS,
-            ) == PackageManager.PERMISSION_GRANTED
-            if (!granted) return false
-        }
-        return NotificationManagerCompat.from(ctx).areNotificationsEnabled()
     }
 
     private fun postItemNotification(

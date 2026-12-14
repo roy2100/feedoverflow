@@ -95,4 +95,79 @@ class NotificationPollLogicTest {
         )
         assertEquals(listOf("id3", "id4", "id5"), update.nextSeenIds)
     }
+
+    @Test
+    fun decideStartupActionEnablesByDefaultUnlessExplicitlyDisabled() {
+        // Explicit user opt-out in FeedsPanel is always respected.
+        assertEquals(
+            NativePushStartupAction.NONE,
+            NotificationPollLogic.decideStartupAction(
+                enabled = false,
+                explicitlyDisabled = true,
+                canPostNotifications = true,
+                needsRuntimePermission = false,
+                startupPromptShown = false,
+            ),
+        )
+
+        // Already enabled keeps existing schedule without resetting watermark.
+        assertEquals(
+            NativePushStartupAction.KEEP_SCHEDULED,
+            NotificationPollLogic.decideStartupAction(
+                enabled = true,
+                explicitlyDisabled = false,
+                canPostNotifications = true,
+                needsRuntimePermission = false,
+                startupPromptShown = true,
+            ),
+        )
+
+        // Fresh install on Android <= 12 or Android 13+ with permission already granted auto-enables.
+        assertEquals(
+            NativePushStartupAction.AUTO_ENABLE,
+            NotificationPollLogic.decideStartupAction(
+                enabled = false,
+                explicitlyDisabled = false,
+                canPostNotifications = true,
+                needsRuntimePermission = false,
+                startupPromptShown = false,
+            ),
+        )
+
+        // Fresh install on Android 13+ without permission prompts once on startup.
+        assertEquals(
+            NativePushStartupAction.REQUEST_PERMISSION,
+            NotificationPollLogic.decideStartupAction(
+                enabled = false,
+                explicitlyDisabled = false,
+                canPostNotifications = false,
+                needsRuntimePermission = true,
+                startupPromptShown = false,
+            ),
+        )
+
+        // After startup prompt was already shown and denied, do not nag on subsequent launches.
+        assertEquals(
+            NativePushStartupAction.NONE,
+            NotificationPollLogic.decideStartupAction(
+                enabled = false,
+                explicitlyDisabled = false,
+                canPostNotifications = false,
+                needsRuntimePermission = true,
+                startupPromptShown = true,
+            ),
+        )
+
+        // System-level notifications disabled on Android <= 12 does not prompt or enable.
+        assertEquals(
+            NativePushStartupAction.NONE,
+            NotificationPollLogic.decideStartupAction(
+                enabled = false,
+                explicitlyDisabled = false,
+                canPostNotifications = false,
+                needsRuntimePermission = false,
+                startupPromptShown = false,
+            ),
+        )
+    }
 }

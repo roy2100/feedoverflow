@@ -11,6 +11,8 @@ import org.json.JSONArray
 object NativePushPrefs {
     private const val PREFS_NAME = "feedoverflow_native_push_prefs"
     private const val KEY_ENABLED = "enabled"
+    private const val KEY_USER_DISABLED = "user_disabled"
+    private const val KEY_STARTUP_PROMPT_SHOWN = "startup_prompt_shown"
     private const val KEY_ENABLED_AT_MS = "enabled_at_ms"
     private const val KEY_WATERMARK_MS = "watermark_ms"
     private const val KEY_SEEN_IDS = "seen_ids_json"
@@ -21,21 +23,39 @@ object NativePushPrefs {
         return prefs(context).getBoolean(KEY_ENABLED, false)
     }
 
+    fun isExplicitlyDisabled(context: Context): Boolean {
+        return prefs(context).getBoolean(KEY_USER_DISABLED, false)
+    }
+
+    fun wasStartupPromptShown(context: Context): Boolean {
+        return prefs(context).getBoolean(KEY_STARTUP_PROMPT_SHOWN, false)
+    }
+
+    fun markStartupPromptShown(context: Context) {
+        prefs(context).edit()
+            .putBoolean(KEY_STARTUP_PROMPT_SHOWN, true)
+            .apply()
+    }
+
     fun enable(context: Context, nowMs: Long = System.currentTimeMillis()) {
         val p = prefs(context)
         val currentWatermark = p.getLong(KEY_WATERMARK_MS, 0L)
         val seed = maxOf(nowMs, currentWatermark)
         p.edit()
             .putBoolean(KEY_ENABLED, true)
+            .putBoolean(KEY_USER_DISABLED, false)
             .putLong(KEY_ENABLED_AT_MS, nowMs)
             .putLong(KEY_WATERMARK_MS, seed)
             .apply()
     }
 
-    fun disable(context: Context) {
-        prefs(context).edit()
+    fun disable(context: Context, explicit: Boolean = false) {
+        val editor = prefs(context).edit()
             .putBoolean(KEY_ENABLED, false)
-            .apply()
+        if (explicit) {
+            editor.putBoolean(KEY_USER_DISABLED, true)
+        }
+        editor.apply()
     }
 
     fun getEnabledAtMs(context: Context): Long {

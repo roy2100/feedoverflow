@@ -217,15 +217,16 @@ class MainActivity : AppCompatActivity(), NativeBridge.Listener {
     private val notificationPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { granted ->
-        if (pendingEnableNativePush) {
-            pendingEnableNativePush = false
-            if (granted) {
+        val wasExplicitToggle = pendingEnableNativePush
+        pendingEnableNativePush = false
+        if (granted) {
+            if (wasExplicitToggle || !NativePushPrefs.isExplicitlyDisabled(this)) {
                 NotificationScheduler.enable(this)
                 notifyNativePushState(true, null)
-            } else {
-                NotificationScheduler.disable(this)
-                notifyNativePushState(false, getString(R.string.notification_permission_denied))
             }
+        } else if (wasExplicitToggle) {
+            NotificationScheduler.disable(this, explicit = false)
+            notifyNativePushState(false, getString(R.string.notification_permission_denied))
         }
     }
 
@@ -267,7 +268,7 @@ class MainActivity : AppCompatActivity(), NativeBridge.Listener {
 
         createAndAttachWebView()
         requestHighRefreshRate()
-        NotificationScheduler.ensureScheduledIfEnabled(this)
+        NotificationScheduler.syncDefaultState(this)
         handleIncomingIntent(intent)
         loadServerUrl()
     }
@@ -282,6 +283,7 @@ class MainActivity : AppCompatActivity(), NativeBridge.Listener {
         isActivityResumed = true
         AppVisibility.isForeground = true
         requestHighRefreshRate()
+        NotificationScheduler.syncDefaultState(this)
         mediaController?.let { controller ->
             if (isWebReady) {
                 pushAudioState(controller)
@@ -831,17 +833,42 @@ class MainActivity : AppCompatActivity(), NativeBridge.Listener {
         evalJs("window.__foNative?.onNativePushState?.($enabled, $errorArg)")
     }
 
+    private fun needsPostNotificationsRuntimePermission(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return false
+        return ContextCompat.checkSelfPermission(
+            this,
+            Manifest.permission.POST_NOTIFICATIONS,
+        ) != PackageManager.PERMISSION_GRANTED
+    }
+
+    private fun maybeAutoEnableNativePush() {
+        val action = NotificationPollLogic.decideStartupAction(
+            enabled = NativePushPrefs.isEnabled(this),
+            explicitlyDisabled = NativePushPrefs.isExplicitlyDisabled(this),
+            canPostNotifications = NotificationScheduler.canPostNotifications(this),
+            needsRuntimePermission = needsPostNotificationsRuntimePermission(),
+            startupPromptShown = NativePushPrefs.wasStartupPromptShown(this),
+        )
+        when (action) {
+            NativePushStartupAction.AUTO_ENABLE -> {
+                NotificationScheduler.enable(this)
+                notifyNativePushState(true, null)
+            }
+            NativePushStartupAction.KEEP_SCHEDULED -> {
+                NotificationScheduler.ensureScheduledIfEnabled(this)
+            }
+            NativePushStartupAction.REQUEST_PERMISSION -> {
+                NativePushPrefs.markStartupPromptShown(this)
+                notificationPermissionRequested = true
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+            NativePushStartupAction.NONE -> Unit
+        }
+    }
+
     private fun maybeRequestNotificationPermission() {
         if (notificationPermissionRequested) return
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
-        if (
-            ContextCompat.checkSelfPermission(
-                this,
-                Manifest.permission.POST_NOTIFICATIONS,
-            ) == PackageManager.PERMISSION_GRANTED
-        ) {
-            return
-        }
+        if (!needsPostNotificationsRuntimePermission()) return
         notificationPermissionRequested = true
         notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
     }
@@ -906,6 +933,7 @@ class MainActivity : AppCompatActivity(), NativeBridge.Listener {
             pushAudioState(controller)
             syncAudioUiTicker(controller)
         }
+        maybeAutoEnableNativePush()
     }
 
     override fun onSetCanGoBack(canGoBack: Boolean) {
@@ -992,26 +1020,27 @@ class MainActivity : AppCompatActivity(), NativeBridge.Listener {
     }
 
     override fun isNativePushEnabled(): Boolean {
-        return NativePushPrefs.isEnabled(applicationContext)
+        return NativePushPrefs.isEnabled(applicationContext) &&
+            NotificationScheduler.canPostNotifications(applicationContext)
     }
 
     override fun onSetNativePushEnabled(enabled: Boolean) {
         if (!enabled) {
             pendingEnableNativePush = false
-            NotificationScheduler.disable(this)
+            NotificationScheduler.disable(this, explicit = true)
             notifyNativePushState(false, null)
             return
         }
 
-        if (
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            ContextCompat.checkSelfPermission(
-                this,
-                Manifest.permission.POST_NOTIFICATIONS,
-            ) != PackageManager.PERMISSION_GRANTED
-        ) {
+        if (needsPostNotificationsRuntimePermission()) {
             pendingEnableNativePush = true
             notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            return
+        }
+
+        if (!NotificationScheduler.canPostNotifications(this)) {
+            NotificationScheduler.disable(this, explicit = false)
+            notifyNativePushState(false, getString(R.string.notification_permission_denied))
             return
         }
 

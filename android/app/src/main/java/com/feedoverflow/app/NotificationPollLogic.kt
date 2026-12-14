@@ -26,11 +26,38 @@ data class PollStateUpdate(
     val nextSeenIds: List<String>,
 )
 
+enum class NativePushStartupAction {
+    NONE,
+    KEEP_SCHEDULED,
+    AUTO_ENABLE,
+    REQUEST_PERMISSION,
+}
+
 /**
  * Pure JVM logic for the lightweight native notification poller so watermark
  * math, overlap deduplication, and JSON parsing can be unit tested directly.
  */
 object NotificationPollLogic {
+    /**
+     * Decides how Android native push should initialize on launch.
+     * Unlike Web Push (which requires a user gesture to request permission), Android
+     * enables native push by default unless the user explicitly opted out in-app.
+     */
+    fun decideStartupAction(
+        enabled: Boolean,
+        explicitlyDisabled: Boolean,
+        canPostNotifications: Boolean,
+        needsRuntimePermission: Boolean,
+        startupPromptShown: Boolean,
+    ): NativePushStartupAction {
+        if (explicitlyDisabled) return NativePushStartupAction.NONE
+        if (enabled) return NativePushStartupAction.KEEP_SCHEDULED
+        if (canPostNotifications) return NativePushStartupAction.AUTO_ENABLE
+        if (needsRuntimePermission && !startupPromptShown) {
+            return NativePushStartupAction.REQUEST_PERMISSION
+        }
+        return NativePushStartupAction.NONE
+    }
     /**
      * Overlap lookback window (30 min > server's 15 min poller interval).
      * When Feed A publishes at 10:05 (advancing the global watermark) and Feed B's
