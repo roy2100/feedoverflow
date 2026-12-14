@@ -25,13 +25,14 @@ export default function AddFeedPanel({ initialUrl, onAdd, onImport, onDone }: Ad
 
   return (
     <div style={{ overflowY: 'auto', flex: 1 }}>
-      <div style={{ padding: '14px 20px 0' }}>
+      <div style={{ padding: '16px 20px 0' }}>
         <div
           style={{
             display: 'inline-flex',
             gap: 2,
             background: 'var(--bg-panel)',
-            borderRadius: 'var(--radius-sm)',
+            border: '1px solid var(--border-light)',
+            borderRadius: 'var(--radius-md)',
             padding: 2,
           }}
         >
@@ -123,49 +124,63 @@ function ManualTab({ initialUrl, onAdd, onDone }: ManualTabProps) {
   };
 
   return (
-    <form onSubmit={handleSubmit} style={{ padding: '20px 20px 20px' }}>
-      <Field
-        ref={urlRef}
-        label="订阅地址"
-        placeholder="https://example.com/feed.xml 或 rsshub://路由/路径"
-        value={url}
-        onChange={setUrl}
-        required
-      />
-      {resolvedPreview && (
-        <p
-          style={{
-            fontSize: 'var(--text-sm)',
-            color: 'var(--text-tertiary)',
-            marginTop: -8,
-            marginBottom: 12,
-            lineHeight: 1.5,
-          }}
-        >
-          →{' '}
-          <span style={{ color: 'var(--accent)', fontFamily: 'monospace' }}>{resolvedPreview}</span>
-        </p>
-      )}
-      {!isRsshub && !error && (
-        <p
-          style={{
-            fontSize: 'var(--text-sm)',
-            color: 'var(--text-tertiary)',
-            marginTop: -8,
-            marginBottom: 12,
-          }}
-        >
-          💡 支持{' '}
-          <code style={{ fontFamily: 'monospace', color: 'var(--text-secondary)' }}>
-            rsshub://路由/路径
-          </code>{' '}
-          格式
-        </p>
-      )}
-      {error && (
-        <p style={{ fontSize: 'var(--text-sm)', color: 'var(--red)', marginBottom: 14 }}>{error}</p>
-      )}
-      <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+    <form onSubmit={handleSubmit}>
+      <div style={{ padding: '16px 20px 20px' }}>
+        <Field
+          ref={urlRef}
+          label="订阅地址"
+          placeholder="https://example.com/feed.xml 或 rsshub://路由/路径"
+          value={url}
+          onChange={setUrl}
+          required
+        />
+        {resolvedPreview && (
+          <p
+            style={{
+              fontSize: 'var(--text-sm)',
+              color: 'var(--text-tertiary)',
+              marginTop: -8,
+              marginBottom: 4,
+              lineHeight: 1.5,
+            }}
+          >
+            →{' '}
+            <span style={{ color: 'var(--accent)', fontFamily: 'monospace' }}>
+              {resolvedPreview}
+            </span>
+          </p>
+        )}
+        {!isRsshub && !error && (
+          <p
+            style={{
+              fontSize: 'var(--text-sm)',
+              color: 'var(--text-tertiary)',
+              marginTop: -8,
+              marginBottom: 4,
+            }}
+          >
+            支持{' '}
+            <code style={{ fontFamily: 'monospace', color: 'var(--text-secondary)' }}>
+              rsshub://路由/路径
+            </code>{' '}
+            短路由格式
+          </p>
+        )}
+        {error && (
+          <p style={{ fontSize: 'var(--text-sm)', color: 'var(--red)', marginBottom: 4 }}>
+            {error}
+          </p>
+        )}
+      </div>
+      <div
+        style={{
+          display: 'flex',
+          gap: 8,
+          justifyContent: 'flex-end',
+          padding: '14px 20px',
+          borderTop: '1px solid var(--border-light)',
+        }}
+      >
         <GhostBtn onClick={onDone}>取消</GhostBtn>
         <PrimaryBtn type="submit" disabled={adding || !url.trim()}>
           {adding ? '解析中…' : '添加'}
@@ -454,11 +469,11 @@ const Field = forwardRef<HTMLInputElement, FieldProps>(function Field(
         required={required}
         style={{
           width: '100%',
-          padding: '8px 10px',
+          padding: '10px 12px',
           fontSize: 'var(--text-md)',
-          background: 'var(--bg)',
+          background: 'var(--bg-reader)',
           border: '1px solid var(--border)',
-          borderRadius: 'var(--radius-sm)',
+          borderRadius: 'var(--radius-md)',
           color: 'var(--text-primary)',
           outline: 'none',
           transition: 'border-color 0.15s',
@@ -483,16 +498,17 @@ function GhostBtn({ onClick, children }: GhostBtnProps) {
       onClick={onClick}
       style={{
         padding: '8px 16px',
-        borderRadius: 'var(--radius-sm)',
+        borderRadius: 'var(--radius-md)',
         fontSize: 'var(--text-md)',
+        fontWeight: 'var(--weight-medium)',
         color: 'var(--text-secondary)',
-        background: 'var(--bg-hover)',
-        border: '1px solid var(--border)',
+        background: 'none',
+        border: 'none',
         cursor: 'pointer',
-        transition: 'background 0.12s',
+        transition: 'background 0.12s, color 0.12s',
         fontFamily: 'inherit',
       }}
-      className="hover-bg-strong"
+      className="hover-primary-bg"
     >
       {children}
     </button>
@@ -514,7 +530,7 @@ function PrimaryBtn({ onClick, type = 'button', disabled, children }: PrimaryBtn
       disabled={disabled}
       style={{
         padding: '8px 20px',
-        borderRadius: 'var(--radius-sm)',
+        borderRadius: 'var(--radius-md)',
         fontSize: 'var(--text-md)',
         fontWeight: 'var(--weight-medium)',
         background: disabled ? 'var(--bg-selected)' : 'var(--accent)',

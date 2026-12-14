@@ -78,15 +78,15 @@ export function CollectionList({
           ))
         )}
       </div>
-      <div style={{ padding: '10px 20px 14px', borderTop: '1px solid var(--border-light)' }}>
+      <div style={{ padding: '14px 20px', borderTop: '1px solid var(--border-light)' }}>
         <button
           onClick={onNew}
           style={{
             display: 'flex',
             alignItems: 'center',
             gap: 6,
-            padding: '8px 12px',
-            borderRadius: 'var(--radius-sm)',
+            padding: '8px 16px',
+            borderRadius: 'var(--radius-md)',
             fontSize: 'var(--text-md)',
             fontWeight: 'var(--weight-medium)',
             background: 'var(--accent)',
@@ -95,7 +95,7 @@ export function CollectionList({
             cursor: 'pointer',
           }}
         >
-          <Plus size={13} /> 新建合集
+          <Plus size={14} strokeWidth={1.75} /> 新建合集
         </button>
       </div>
     </>

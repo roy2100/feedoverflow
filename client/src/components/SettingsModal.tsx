@@ -30,7 +30,7 @@ const inputStyle: React.CSSProperties = {
   width: '100%',
   padding: '8px 12px',
   fontSize: 'var(--text-md)',
-  background: 'var(--bg)',
+  background: 'var(--bg-reader)',
   border: '1px solid var(--border)',
   borderRadius: 'var(--radius-md)',
   color: 'var(--text-primary)',
@@ -59,10 +59,11 @@ const secondaryBtnStyle: React.CSSProperties = {
   borderRadius: 'var(--radius-md)',
   fontSize: 'var(--text-md)',
   fontWeight: 'var(--weight-medium)',
-  background: 'var(--bg-panel)',
-  color: 'var(--text-secondary)',
+  background: 'var(--bg-reader)',
+  color: 'var(--text-primary)',
   border: '1px solid var(--border)',
   whiteSpace: 'nowrap',
+  transition: 'background 0.12s',
 };
 
 export default function SettingsModal({ onClose }: SettingsModalProps) {
@@ -205,7 +206,7 @@ export default function SettingsModal({ onClose }: SettingsModalProps) {
           background: 'var(--bg-reader)',
           border: '1px solid var(--border)',
           borderRadius: 'var(--radius-lg)',
-          width: 420,
+          width: 'min(440px, calc(100vw - 32px))',
           boxShadow: '0 24px 64px rgba(0,0,0,0.18), 0 4px 16px rgba(0,0,0,0.08)',
           animation: 'modalSlideUp 0.18s cubic-bezier(0.34,1.2,0.64,1)',
           overflow: 'hidden',
@@ -214,7 +215,7 @@ export default function SettingsModal({ onClose }: SettingsModalProps) {
         {/* Header */}
         <div
           style={{
-            padding: '20px 20px 14px',
+            padding: '16px 24px',
             borderBottom: '1px solid var(--border-light)',
             display: 'flex',
             alignItems: 'center',
@@ -235,24 +236,24 @@ export default function SettingsModal({ onClose }: SettingsModalProps) {
             style={{
               width: 28,
               height: 28,
-              borderRadius: 'var(--radius-sm)',
-              background: 'var(--bg-hover)',
+              borderRadius: 'var(--radius-md)',
+              background: 'none',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              color: 'var(--text-secondary)',
+              color: 'var(--text-tertiary)',
               cursor: 'pointer',
               border: 'none',
-              transition: 'background 0.12s',
+              transition: 'background 0.12s, color 0.12s',
             }}
-            className="hover-bg-strong"
+            className="hover-primary-bg"
           >
-            <X size={14} />
+            <X size={15} strokeWidth={1.75} />
           </button>
         </div>
 
         {/* Body */}
-        <div style={{ padding: '20px 20px 24px' }}>
+        <div style={{ padding: '20px 24px 24px' }}>
           {/* Section: RSSHub */}
           <p style={sectionStyle}>RSSHub</p>
 
@@ -269,11 +270,11 @@ export default function SettingsModal({ onClose }: SettingsModalProps) {
                 placeholder="http://localhost:1200"
                 style={{
                   flex: 1,
-                  padding: '8px 10px',
+                  padding: '8px 12px',
                   fontSize: 'var(--text-md)',
-                  background: 'var(--bg)',
+                  background: 'var(--bg-reader)',
                   border: '1px solid var(--border)',
-                  borderRadius: 'var(--radius-sm)',
+                  borderRadius: 'var(--radius-md)',
                   color: 'var(--text-primary)',
                   outline: 'none',
                   transition: 'border-color 0.15s',
@@ -287,7 +288,7 @@ export default function SettingsModal({ onClose }: SettingsModalProps) {
                 disabled={saving || !rsshubBase.trim()}
                 style={{
                   padding: '8px 16px',
-                  borderRadius: 'var(--radius-sm)',
+                  borderRadius: 'var(--radius-md)',
                   fontSize: 'var(--text-md)',
                   fontWeight: 'var(--weight-medium)',
                   background: saved
@@ -335,7 +336,16 @@ export default function SettingsModal({ onClose }: SettingsModalProps) {
           )}
 
           {/* Section: translation service */}
-          <p style={{ ...sectionStyle, marginTop: 24 }}>翻译服务</p>
+          <p
+            style={{
+              ...sectionStyle,
+              marginTop: 20,
+              paddingTop: 20,
+              borderTop: '1px solid var(--border-light)',
+            }}
+          >
+            翻译服务
+          </p>
 
           <div style={{ marginBottom: 12 }}>
             <label style={labelStyle}>API 地址</label>
@@ -376,6 +386,10 @@ export default function SettingsModal({ onClose }: SettingsModalProps) {
                 <span
                   style={{
                     flex: 1,
+                    padding: '8px 12px',
+                    background: 'var(--bg-panel)',
+                    border: '1px solid var(--border)',
+                    borderRadius: 'var(--radius-md)',
                     fontSize: 'var(--text-md)',
                     fontFamily: 'monospace',
                     color: 'var(--text-tertiary)',
@@ -390,6 +404,7 @@ export default function SettingsModal({ onClose }: SettingsModalProps) {
                     setLlmDirty(true);
                   }}
                   style={secondaryBtnStyle}
+                  className="hover-bg"
                 >
                   更改
                 </button>
@@ -431,7 +446,7 @@ export default function SettingsModal({ onClose }: SettingsModalProps) {
                 setLlmEnabled(e.target.checked);
                 setLlmDirty(true);
               }}
-              style={{ cursor: keySet ? 'pointer' : 'default' }}
+              style={{ cursor: keySet ? 'pointer' : 'default', accentColor: 'var(--accent)' }}
             />
             翻译文章标题
           </label>

@@ -123,7 +123,7 @@ export default function ManageModal({
             an open editor cannot have its unsaved rules swapped out from under it. */}
         <div
           style={{
-            padding: '14px 20px',
+            padding: '16px 24px',
             borderBottom: '1px solid var(--border-light)',
             display: 'flex',
             alignItems: 'center',
@@ -171,11 +171,10 @@ export default function ManageModal({
               <div
                 style={{
                   display: 'flex',
-                  gap: 2,
-                  background: 'var(--bg-panel)',
-                  border: '1px solid var(--border-light)',
+                  gap: 4,
+                  background: 'var(--bg-hover)',
                   borderRadius: 'var(--radius-md)',
-                  padding: 2,
+                  padding: 4,
                   flexShrink: 0,
                 }}
               >
@@ -189,15 +188,15 @@ export default function ManageModal({
                     key={key}
                     onClick={() => setTab(key)}
                     style={{
-                      padding: '4px 14px',
+                      padding: '4px 12px',
                       borderRadius: 'var(--radius-sm)',
                       fontSize: 'var(--text-md)',
                       fontWeight: 'var(--weight-medium)',
                       background: tab === key ? 'var(--bg-reader)' : 'transparent',
-                      color: tab === key ? 'var(--text-primary)' : 'var(--text-tertiary)',
-                      border: tab === key ? '1px solid var(--border)' : '1px solid transparent',
+                      color: tab === key ? 'var(--text-primary)' : 'var(--text-secondary)',
+                      border: 'none',
                       cursor: 'pointer',
-                      boxShadow: tab === key ? '0 1px 3px rgba(0,0,0,0.07)' : 'none',
+                      boxShadow: tab === key ? 'var(--shadow-xs)' : 'none',
                       transition: 'all 0.15s',
                     }}
                   >
@@ -217,20 +216,20 @@ export default function ManageModal({
             style={{
               width: 28,
               height: 28,
-              borderRadius: 'var(--radius-sm)',
-              background: 'var(--bg-hover)',
+              borderRadius: 'var(--radius-md)',
+              background: 'none',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              color: 'var(--text-secondary)',
+              color: 'var(--text-tertiary)',
               cursor: 'pointer',
               border: 'none',
               flexShrink: 0,
-              transition: 'background 0.12s',
+              transition: 'background 0.12s, color 0.12s',
             }}
-            className="hover-bg-strong"
+            className="hover-primary-bg"
           >
-            <X size={14} />
+            <X size={15} strokeWidth={1.75} />
           </button>
         </div>
 

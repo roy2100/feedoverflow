@@ -55,13 +55,14 @@ function fallbackCopy(text: string, onDone: () => void) {
 function FeedIcon({ url }: { url: string }) {
   const [failed, setFailed] = useState(false);
   const domain = faviconDomain(url);
-  if (failed || !domain) return <Rss size={13} style={{ color: 'var(--text-tertiary)' }} />;
+  if (failed || !domain)
+    return <Rss size={15} strokeWidth={1.75} style={{ color: 'var(--text-tertiary)' }} />;
   return (
     <img
       src={`/api/favicon?domain=${domain}`}
       alt=""
-      width={14}
-      height={14}
+      width={16}
+      height={16}
       style={{ borderRadius: 'var(--radius-xs)', objectFit: 'contain', flexShrink: 0 }}
       onError={() => setFailed(true)}
     />
@@ -167,7 +168,8 @@ export default function FeedsPanel({ feeds, onDelete, onUpdate, onAdd }: FeedsPa
       {/* This device's push registration */}
       <div
         style={{
-          padding: '10px 20px',
+          padding: '10px 24px',
+          background: 'var(--bg-panel)',
           borderBottom: '1px solid var(--border-light)',
           display: 'flex',
           alignItems: 'center',
@@ -176,9 +178,18 @@ export default function FeedsPanel({ feeds, onDelete, onUpdate, onAdd }: FeedsPa
           flexWrap: 'wrap',
         }}
       >
+        {device === 'on' ? (
+          <Bell size={16} strokeWidth={1.75} style={{ color: 'var(--accent)', flexShrink: 0 }} />
+        ) : (
+          <BellOff
+            size={16}
+            strokeWidth={1.75}
+            style={{ color: 'var(--text-tertiary)', flexShrink: 0 }}
+          />
+        )}
         <span
           style={{
-            fontSize: 'var(--text-sm)',
+            fontSize: 'var(--text-md)',
             color: 'var(--text-secondary)',
             flex: 1,
             minWidth: 0,
@@ -196,16 +207,18 @@ export default function FeedsPanel({ feeds, onDelete, onUpdate, onAdd }: FeedsPa
             disabled={deviceBusy}
             style={{
               padding: '4px 10px',
-              borderRadius: 'var(--radius-sm)',
+              borderRadius: 'var(--radius-md)',
               fontSize: 'var(--text-sm)',
               fontWeight: 'var(--weight-medium)',
-              background: device === 'on' ? 'var(--bg-selected)' : 'var(--accent)',
+              background: device === 'on' ? 'none' : 'var(--accent)',
               color: device === 'on' ? 'var(--text-secondary)' : '#fff',
               border: 'none',
               cursor: deviceBusy ? 'default' : 'pointer',
               opacity: deviceBusy ? 0.6 : 1,
               whiteSpace: 'nowrap',
+              transition: 'background 0.12s',
             }}
+            className={device === 'on' ? 'hover-bg' : undefined}
           >
             {device === 'on' ? '不再接收' : '在本设备接收'}
           </button>
@@ -225,7 +238,7 @@ export default function FeedsPanel({ feeds, onDelete, onUpdate, onAdd }: FeedsPa
       </div>
 
       {/* Feed list */}
-      <div style={{ overflowY: 'auto', flex: 1, padding: '8px 0 4px' }}>
+      <div style={{ overflowY: 'auto', flex: 1, padding: '8px 16px' }}>
         {feeds.length === 0 ? (
           <p
             style={{
@@ -254,13 +267,12 @@ export default function FeedsPanel({ feeds, onDelete, onUpdate, onAdd }: FeedsPa
               <>
                 <div
                   style={{
-                    marginTop: activeFeeds.length > 0 ? 10 : 0,
-                    padding: '8px 20px 4px',
+                    marginTop: activeFeeds.length > 0 ? 8 : 0,
+                    padding: '10px 8px 4px',
                     borderTop: activeFeeds.length > 0 ? '1px solid var(--border-light)' : 'none',
-                    fontSize: 'var(--text-xs)',
-                    fontWeight: 'var(--weight-semibold)',
-                    letterSpacing: '0.08em',
-                    color: 'var(--text-tertiary)',
+                    fontSize: 'var(--text-sm)',
+                    fontWeight: 'var(--weight-medium)',
+                    color: 'var(--text-secondary)',
                   }}
                 >
                   已归档 ({archivedFeeds.length})
@@ -286,7 +298,7 @@ export default function FeedsPanel({ feeds, onDelete, onUpdate, onAdd }: FeedsPa
           the toolbar's + is a shortcut into this view rather than the only door. */}
       <div
         style={{
-          padding: '10px 20px 14px',
+          padding: '16px 24px',
           borderTop: '1px solid var(--border-light)',
           display: 'flex',
           alignItems: 'center',
@@ -300,8 +312,8 @@ export default function FeedsPanel({ feeds, onDelete, onUpdate, onAdd }: FeedsPa
             display: 'flex',
             alignItems: 'center',
             gap: 6,
-            padding: '8px 12px',
-            borderRadius: 'var(--radius-sm)',
+            padding: '8px 16px',
+            borderRadius: 'var(--radius-md)',
             fontSize: 'var(--text-md)',
             fontWeight: 'var(--weight-medium)',
             background: 'var(--accent)',
@@ -310,7 +322,7 @@ export default function FeedsPanel({ feeds, onDelete, onUpdate, onAdd }: FeedsPa
             cursor: 'pointer',
           }}
         >
-          <Plus size={13} /> 添加订阅源
+          <Plus size={14} strokeWidth={1.75} /> 添加订阅源
         </button>
         {activeFeeds.length > 0 && (
           <button
@@ -321,18 +333,20 @@ export default function FeedsPanel({ feeds, onDelete, onUpdate, onAdd }: FeedsPa
               display: 'flex',
               alignItems: 'center',
               gap: 6,
-              padding: '8px 12px',
-              borderRadius: 'var(--radius-sm)',
+              padding: '8px 16px',
+              borderRadius: 'var(--radius-md)',
               fontSize: 'var(--text-md)',
               fontWeight: 'var(--weight-medium)',
-              background: 'none',
-              color: 'var(--text-secondary)',
+              background: 'var(--bg-reader)',
+              color: 'var(--text-primary)',
               border: '1px solid var(--border)',
               cursor: exporting ? 'default' : 'pointer',
               opacity: exporting ? 0.6 : 1,
+              transition: 'background 0.12s',
             }}
+            className="hover-bg"
           >
-            <Download size={13} /> 导出 OPML
+            <Download size={14} strokeWidth={1.75} /> 导出 OPML
           </button>
         )}
         {exportError && (
@@ -645,12 +659,16 @@ function FeedRow({ feed, onDelete, onUpdate, onTogglePush, pushBusy, pushError }
   return (
     <div
       onMouseLeave={disarm}
+      className="hover-bg"
       style={{
         display: 'flex',
         alignItems: 'center',
         flexWrap: 'wrap',
-        padding: '8px 20px',
-        gap: 8,
+        padding: '10px 8px',
+        borderRadius: 'var(--radius-md)',
+        gap: 12,
+        opacity: archived ? 0.65 : 1,
+        transition: 'background 0.12s',
       }}
     >
       <span
@@ -658,102 +676,113 @@ function FeedRow({ feed, onDelete, onUpdate, onTogglePush, pushBusy, pushError }
           display: 'flex',
           alignItems: 'center',
           flexShrink: 0,
-          opacity: archived ? 0.6 : 1,
         }}
       >
         <FeedIcon url={feed.url} />
       </span>
-      <span style={{ flex: 1, minWidth: 0 }}>
+      <span
+        style={{
+          flex: 1,
+          minWidth: 0,
+          display: 'flex',
+          alignItems: 'baseline',
+          gap: 8,
+        }}
+      >
         <span
           style={{
-            display: 'block',
-            fontSize: 'var(--text-md)',
+            fontSize: 'var(--text-lg)',
+            fontWeight: 'var(--weight-medium)',
             color: archived ? 'var(--text-secondary)' : 'var(--text-primary)',
             overflow: 'hidden',
             textOverflow: 'ellipsis',
             whiteSpace: 'nowrap',
+            minWidth: 0,
           }}
         >
           {feed.name}
         </span>
-        <span
-          title={
-            feed.latest_article_at
-              ? `最新文章发布时间：${new Date(feed.latest_article_at).toLocaleString('zh-CN')}`
-              : '尚无已保存文章的有效发布时间'
-          }
-          style={{
-            display: 'block',
-            marginTop: 2,
-            fontSize: 'var(--text-xs)',
-            color: 'var(--text-tertiary)',
-          }}
-        >
-          {feed.latest_article_at ? (
-            <>
-              最新文章：
-              <time dateTime={new Date(feed.latest_article_at).toISOString()}>
-                {formatFeedArticleDate(feed.latest_article_at)}
-              </time>
-            </>
-          ) : (
-            '暂无文章时间'
-          )}
-          {archived && ' · 已归档'}
-        </span>
+        {feed.latest_article_at && (
+          <time
+            dateTime={new Date(feed.latest_article_at).toISOString()}
+            title={`最新文章发布时间：${new Date(feed.latest_article_at).toLocaleString('zh-CN')}`}
+            style={{
+              fontSize: 'var(--text-sm)',
+              color: 'var(--text-secondary)',
+              flexShrink: 0,
+              whiteSpace: 'nowrap',
+            }}
+          >
+            {formatFeedArticleDate(feed.latest_article_at)}
+          </time>
+        )}
       </span>
-      {!archived && (
-        <ActionBtn
-          onClick={() => {
-            if (!pushBusy) void onTogglePush(feed, !pushOn);
-          }}
-          title={pushOn ? '关闭更新推送' : '开启更新推送'}
-          color={pushOn ? 'var(--accent)' : 'var(--text-tertiary)'}
-          hoverColor="var(--accent)"
-          isMobile={isMobile}
-        >
-          {pushOn ? <Bell size={11} /> : <BellOff size={11} />}
-        </ActionBtn>
-      )}
-      {/* Gap, not just spacing: the bell is a state toggle, the buttons that follow
-          are actions. Crowding them into one strip read as a single group. */}
-      <div style={{ display: 'flex', gap: 4, flexShrink: 0, marginLeft: archived ? 0 : 6 }}>
-        <ActionBtn
-          onClick={handleToggleArchive}
-          title={archived ? '取消归档' : '归档（停止更新，保留历史）'}
-          color={archived ? 'var(--accent)' : 'var(--text-tertiary)'}
-          hoverColor="var(--accent)"
-          isMobile={isMobile}
-        >
-          {archived ? <ArchiveRestore size={11} /> : <Archive size={11} />}
-        </ActionBtn>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
+        {!archived && (
+          <ActionBtn
+            onClick={() => {
+              if (!pushBusy) void onTogglePush(feed, !pushOn);
+            }}
+            title={pushOn ? '关闭更新推送' : '开启更新推送'}
+            color={pushOn ? 'var(--accent)' : 'var(--text-secondary)'}
+            hoverColor="var(--accent)"
+            isMobile={isMobile}
+          >
+            {pushOn ? (
+              <Bell size={15} strokeWidth={1.75} />
+            ) : (
+              <BellOff size={15} strokeWidth={1.75} />
+            )}
+          </ActionBtn>
+        )}
         <ActionBtn
           onClick={handleCopy}
           title={copied ? '已复制' : '复制链接'}
-          color={copied ? 'var(--accent)' : 'var(--text-tertiary)'}
+          color={copied ? 'var(--accent)' : 'var(--text-secondary)'}
           hoverColor="var(--accent)"
           isMobile={isMobile}
         >
-          {copied ? <CopyCheck size={11} /> : <Copy size={11} />}
+          {copied ? (
+            <CopyCheck size={15} strokeWidth={1.75} />
+          ) : (
+            <Copy size={15} strokeWidth={1.75} />
+          )}
         </ActionBtn>
         <ActionBtn
           onClick={() => setEditing(true)}
           title="编辑"
-          color="var(--text-tertiary)"
+          color="var(--text-secondary)"
           hoverColor="var(--accent)"
           isMobile={isMobile}
         >
-          <Pencil size={11} />
+          <Pencil size={15} strokeWidth={1.75} />
+        </ActionBtn>
+        <ActionBtn
+          onClick={handleToggleArchive}
+          title={archived ? '取消归档' : '归档（停止更新，保留历史）'}
+          color={archived ? 'var(--accent)' : 'var(--text-secondary)'}
+          hoverColor="var(--accent)"
+          isMobile={isMobile}
+        >
+          {archived ? (
+            <ArchiveRestore size={15} strokeWidth={1.75} />
+          ) : (
+            <Archive size={15} strokeWidth={1.75} />
+          )}
         </ActionBtn>
         <ActionBtn
           onClick={handleDelete}
           title={confirmingDelete ? '再点一次确认删除' : '删除'}
-          color={confirmingDelete ? 'var(--red)' : 'var(--text-tertiary)'}
+          color={confirmingDelete ? 'var(--red)' : 'var(--text-secondary)'}
           hoverColor="var(--red)"
           isMobile={isMobile}
           armed={confirmingDelete}
         >
-          {confirmingDelete ? <Check size={11} /> : <Trash2 size={11} />}
+          {confirmingDelete ? (
+            <Check size={15} strokeWidth={1.75} />
+          ) : (
+            <Trash2 size={15} strokeWidth={1.75} />
+          )}
         </ActionBtn>
       </div>
       {pushError && (
