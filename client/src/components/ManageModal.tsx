@@ -173,7 +173,8 @@ export default function ManageModal({
                   display: 'flex',
                   gap: 2,
                   background: 'var(--bg-panel)',
-                  borderRadius: 'var(--radius-sm)',
+                  border: '1px solid var(--border-light)',
+                  borderRadius: 'var(--radius-md)',
                   padding: 2,
                   flexShrink: 0,
                 }}

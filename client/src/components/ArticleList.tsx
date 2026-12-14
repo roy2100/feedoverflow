@@ -211,7 +211,7 @@ export default function ArticleList({
         layer with the real scrollTop, painting the content at a stale upward offset.
         Momentum scrolling is the default on iOS 13+, so the property is unneeded.
       */}
-      <div ref={listRef} style={{ flex: 1, overflowY: 'auto' }}>
+      <div ref={listRef} style={{ flex: 1, overflowY: 'auto', padding: isMobile ? 0 : '6px 8px' }}>
         {loading ? (
           Array.from({ length: 7 }, (_, i) => <SkeletonItem key={i} isMobile={isMobile} />)
         ) : articles.length === 0 ? (
@@ -297,16 +297,16 @@ function SearchTabToggle({ tab, onSet }: { tab: SearchTab; onSet: (tab: SearchTa
 }
 
 function SkeletonItem({ isMobile }: { isMobile?: boolean }) {
-  const p = isMobile ? '14px 16px' : '12px 16px';
+  const p = isMobile ? '14px 16px' : '12px 14px';
   return (
     <div style={{ padding: p, borderBottom: '1px solid var(--border-light)' }}>
       <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 6 }}>
-        <div className="skeleton-bar" style={{ height: 9, width: '38%' }} />
+        <div className="skeleton-bar" style={{ height: 10, width: '38%' }} />
         <div className="skeleton-bar" style={{ height: 12, width: '92%' }} />
         <div className="skeleton-bar" style={{ height: 12, width: '68%' }} />
         <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 2 }}>
-          <div className="skeleton-bar" style={{ height: 9, width: '55%' }} />
-          <div className="skeleton-bar" style={{ height: 9, width: '15%' }} />
+          <div className="skeleton-bar" style={{ height: 10, width: '55%' }} />
+          <div className="skeleton-bar" style={{ height: 10, width: '15%' }} />
         </div>
       </div>
     </div>
@@ -342,7 +342,7 @@ function ArticleItem({
     fontSize: isMobile ? 'var(--text-lg)' : 'var(--text-md)',
     fontWeight: 'var(--weight-regular)',
     color: 'var(--text-primary)',
-    lineHeight: 1.45,
+    lineHeight: 1.5,
     display: '-webkit-box',
     WebkitLineClamp: 2,
     WebkitBoxOrient: 'vertical',
@@ -350,7 +350,8 @@ function ArticleItem({
   };
   const timeStyle: React.CSSProperties = {
     fontSize: 'var(--text-xs)',
-    color: 'var(--text-tertiary)',
+    color: selected ? 'var(--text-secondary)' : 'var(--text-tertiary)',
+    fontVariantNumeric: 'tabular-nums',
     flexShrink: 0,
   };
   // A translation replaces the title outright here; the original is not shown.
@@ -367,13 +368,20 @@ function ArticleItem({
       role="button"
       data-id={dataId}
       onClick={onClick}
+      className={!selected && !isMobile ? 'hover-bg' : undefined}
       style={{
         position: 'relative',
-        padding: isMobile ? '14px 16px' : '12px 16px',
+        padding: isMobile ? '14px 16px' : '12px 14px',
+        marginBottom: isMobile ? 0 : 2,
+        ...(isMobile ? {} : { borderRadius: 'var(--radius-md)' }),
         background: selected ? 'var(--bg-selected)' : 'transparent',
-        borderBottom: '1px solid var(--border-light)',
+        borderBottom: isMobile
+          ? '1px solid var(--border-light)'
+          : selected
+            ? '1px solid transparent'
+            : '1px solid var(--border-light)',
         cursor: 'default',
-        transition: 'background 0.1s',
+        transition: 'background 0.12s',
         animation: 'fadeIn 0.25s ease both',
         ...style,
       }}
@@ -398,15 +406,15 @@ function ArticleItem({
           ) : (
             <>
               {/* Feed name + time on one row */}
-              <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, marginBottom: 4 }}>
+              <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, marginBottom: 6 }}>
                 {article.feedName && (
                   <span
                     style={{
                       fontSize: 'var(--text-xs)',
                       fontWeight: 'var(--weight-semibold)',
-                      letterSpacing: '0.06em',
+                      letterSpacing: '0.04em',
                       textTransform: 'uppercase',
-                      color: 'var(--accent-light)',
+                      color: 'var(--accent)',
                       overflow: 'hidden',
                       textOverflow: 'ellipsis',
                       whiteSpace: 'nowrap',
@@ -420,7 +428,7 @@ function ArticleItem({
                   {formatDate(article.pubDate)}
                 </span>
               </div>
-              <div style={{ ...titleStyle, marginBottom: article.audioUrl ? 4 : 0 }}>
+              <div style={{ ...titleStyle, marginBottom: article.audioUrl ? 6 : 0 }}>
                 {decodeEntities(displayTitle)}
               </div>
             </>
@@ -432,16 +440,17 @@ function ArticleItem({
                 onPlay?.(article);
               }}
               style={{
-                display: 'flex',
+                display: 'inline-flex',
                 alignItems: 'center',
                 gap: 4,
                 fontSize: 'var(--text-xs)',
                 fontWeight: 'var(--weight-medium)',
-                color: episodePlaying || episodeBuffering ? 'var(--accent)' : 'var(--accent-light)',
-                background: 'none',
+                color: 'var(--accent)',
+                background: selected ? 'var(--bg-reader)' : 'var(--bg-selected)',
                 border: 'none',
+                borderRadius: 'var(--radius-xs)',
                 cursor: 'pointer',
-                padding: 0,
+                padding: '2px 6px',
               }}
             >
               {episodeBuffering ? (

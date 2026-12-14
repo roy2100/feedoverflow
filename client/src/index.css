@@ -7,19 +7,21 @@
 }
 
 :root {
-  --bg: #f5f2ee;
-  --bg-panel: #eeeae4;
-  --bg-hover: #e4dfd8;
-  --bg-selected: #d9d3cb;
-  --bg-reader: #fafaf8;
-  --border: #c8c3bc;
-  --border-light: #d6d1ca;
-  --text-primary: #1c1917;
-  --text-secondary: #44403c;
-  --text-tertiary: #78716c;
-  --accent: #2b5c5c;
-  --accent-light: #3a7a7a;
-  --red: #c0392b;
+  --bg: #f9f9f7;
+  --bg-panel: #f3f3f0;
+  --bg-surface-subtle: #f5f5f2;
+  --bg-hover: #eaeae5;
+  --bg-selected: #e3e3dd;
+  --bg-reader: #ffffff;
+  --border: #d6d6d0;
+  --border-light: #e5e5df;
+  --text-primary: #141413;
+  --text-secondary: #2e2e2b;
+  --text-tertiary: #5e5e59;
+  --accent: #14534f;
+  --accent-light: #1e6f6a;
+  --red: #c53030;
+  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.06);
   /* The only sizes the UI uses; docs/plan-style-scale.md. */
   --text-xs: 11px;
   --text-sm: 12px;
@@ -36,7 +38,7 @@
   --weight-medium: 500;
   --weight-semibold: 600;
   --weight-bold: 700;
-  --star: #f5c518;
+  --star: #e5a910;
   --font-ui: 'DM Sans', -apple-system, sans-serif;
   /* Letters render with Noto Serif SC (exactly as before). The curly quotes,
      which Noto Serif SC draws full-width (a gap in English), come instead from
@@ -107,6 +109,11 @@ body {
   background: var(--bg);
   color: var(--text-primary);
   -webkit-font-smoothing: antialiased;
+}
+
+::selection {
+  background: var(--bg-selected);
+  color: var(--text-primary);
 }
 
 /* Disable text selection across the UI chrome (sidebar, list, headers);
@@ -193,7 +200,7 @@ input {
 
 /* Scrollbar */
 ::-webkit-scrollbar {
-  width: 4px;
+  width: 6px;
 }
 ::-webkit-scrollbar-track {
   background: transparent;

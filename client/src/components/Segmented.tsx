@@ -17,8 +17,9 @@ export default function Segmented<T extends string | number>({
         marginLeft: 8,
         gap: 2,
         padding: 2,
-        borderRadius: 'var(--radius-sm)',
-        background: 'var(--bg-selected)',
+        borderRadius: 'var(--radius-md)',
+        background: 'var(--bg-panel)',
+        border: '1px solid var(--border)',
       }}
     >
       {options.map((o) => {
@@ -30,15 +31,15 @@ export default function Segmented<T extends string | number>({
             title={o.title}
             style={{
               fontSize: 'var(--text-xs)',
-              fontWeight: 'var(--weight-semibold)',
+              fontWeight: active ? 'var(--weight-semibold)' : 'var(--weight-medium)',
               lineHeight: 1.4,
-              padding: '2px 8px',
+              padding: '4px 10px',
               borderRadius: 'var(--radius-sm)',
               border: 'none',
               cursor: 'pointer',
-              transition: 'color 0.15s, background 0.15s',
-              background: active ? 'var(--bg)' : 'transparent',
-              color: active ? 'var(--accent)' : 'var(--text-tertiary)',
+              transition: 'color 0.15s, background 0.15s, box-shadow 0.15s',
+              background: active ? 'var(--bg-reader)' : 'transparent',
+              color: active ? 'var(--text-primary)' : 'var(--text-tertiary)',
               boxShadow: active ? '0 1px 2px rgba(0,0,0,0.08)' : 'none',
             }}
           >

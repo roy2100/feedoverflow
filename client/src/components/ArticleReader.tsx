@@ -184,11 +184,11 @@ function ActionMenu({ items, iconSize }: { items: ActionItem[]; iconSize: number
             position: 'absolute',
             top: 'calc(100% + 6px)',
             right: 0,
-            minWidth: 152,
-            padding: 4,
-            background: 'var(--bg-panel)',
-            border: '1px solid var(--border-light)',
-            borderRadius: 'var(--radius-md)',
+            minWidth: 156,
+            padding: 6,
+            background: 'var(--bg-reader)',
+            border: '1px solid var(--border)',
+            borderRadius: 'var(--radius-lg)',
             boxShadow: '0 12px 32px rgba(0,0,0,0.14), 0 2px 8px rgba(0,0,0,0.06)',
             zIndex: 30,
             animation: 'fadeIn 0.12s ease',
@@ -682,7 +682,7 @@ export default function ArticleReader({
           // Horizontal padding scales with the pane: a fixed 48px eats a third of a
           // narrow (un-maximized) reader column, so it only reaches 48 once the pane
           // is wide enough to spare it.
-          padding: isMobile ? '20px 20px 72px' : '32px clamp(24px, 5%, 48px) 72px',
+          padding: isMobile ? '24px 20px 72px' : '40px clamp(24px, 5%, 56px) 80px',
         }}
       >
         {/* Feed name */}
@@ -691,10 +691,10 @@ export default function ArticleReader({
             style={{
               fontSize: 'var(--text-xs)',
               fontWeight: 'var(--weight-semibold)',
-              letterSpacing: '0.1em',
+              letterSpacing: '0.08em',
               textTransform: 'uppercase',
               color: 'var(--accent)',
-              marginBottom: 10,
+              marginBottom: 12,
             }}
           >
             {article.feedName}
@@ -709,10 +709,10 @@ export default function ArticleReader({
             fontFamily: 'var(--font-serif)',
             fontSize: isMobile ? 'var(--text-display)' : 'clamp(22px, 3vw, 28px)',
             fontWeight: 'var(--weight-semibold)',
-            lineHeight: 1.35,
+            lineHeight: 1.32,
             color: 'var(--text-primary)',
-            marginBottom: article.titleZh?.trim() ? 6 : 12,
-            letterSpacing: '-0.01em',
+            marginBottom: article.titleZh?.trim() ? 8 : 16,
+            letterSpacing: '-0.02em',
           }}
         >
           {decodeEntities(article.titleZh?.trim() || article.title)}
@@ -721,9 +721,10 @@ export default function ArticleReader({
           <div
             style={{
               fontSize: isMobile ? 'var(--text-md)' : 'var(--text-lg)',
-              lineHeight: 1.45,
-              color: 'var(--text-tertiary)',
-              marginBottom: 12,
+              lineHeight: 1.5,
+              color: 'var(--text-secondary)',
+              opacity: 0.85,
+              marginBottom: 16,
             }}
           >
             {decodeEntities(article.title)}
@@ -738,8 +739,8 @@ export default function ArticleReader({
             gap: isMobile ? 10 : 16,
             // The body's own line-height (1.85) already adds ~7px of half-leading above
             // the first line, so the visual gap under the rule reads larger than this.
-            marginBottom: 20,
-            paddingBottom: 10,
+            marginBottom: 28,
+            paddingBottom: 16,
             borderBottom: '1px solid var(--border-light)',
             // Desktop keeps byline and actions on one line: with `wrap`, flex breaks
             // lines on content size *before* shrinking, so the actions group jumped to
@@ -968,25 +969,21 @@ export default function ArticleReader({
         {article.audioUrl && (
           <div
             style={{
-              marginBottom: 24,
-              padding: '12px 16px',
-              background: 'var(--bg-panel)',
-              borderRadius: 'var(--radius-md)',
-              border: '1px solid var(--border-light)',
+              marginBottom: 28,
+              padding: '14px 16px',
+              background: 'var(--bg-surface-subtle)',
+              borderRadius: 'var(--radius-lg)',
+              border: '1px solid var(--border)',
               display: 'flex',
               alignItems: 'center',
               gap: 10,
             }}
           >
-            <Mic
-              size={13}
-              strokeWidth={2}
-              style={{ color: 'var(--accent-light)', flexShrink: 0 }}
-            />
+            <Mic size={14} strokeWidth={2} style={{ color: 'var(--accent)', flexShrink: 0 }} />
             <span
               style={{
                 fontSize: 'var(--text-sm)',
-                color: 'var(--text-tertiary)',
+                color: 'var(--text-secondary)',
                 fontWeight: 'var(--weight-medium)',
               }}
             >
@@ -1002,10 +999,10 @@ export default function ArticleReader({
                 fontSize: 'var(--text-sm)',
                 fontWeight: 'var(--weight-medium)',
                 color: 'var(--accent)',
-                padding: '4px 10px',
-                borderRadius: 'var(--radius-sm)',
+                padding: '6px 12px',
+                borderRadius: 'var(--radius-md)',
                 border: '1px solid var(--accent)',
-                background: 'none',
+                background: 'var(--bg-reader)',
                 cursor: 'pointer',
                 transition: 'background 0.12s',
                 flexShrink: 0,
@@ -1379,24 +1376,20 @@ function AISummaryBlock({
     <section
       aria-label="AI 摘要"
       style={{
-        marginBottom: 24,
-        padding: '12px 16px 14px',
-        background: 'var(--bg-panel)',
-        borderRadius: 'var(--radius-md)',
-        border: '1px solid var(--border-light)',
+        marginBottom: 28,
+        padding: '16px 20px',
+        background: 'var(--bg-surface-subtle)',
+        borderRadius: 'var(--radius-lg)',
+        border: '1px solid var(--border)',
       }}
     >
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
-        <Sparkles
-          size={13}
-          strokeWidth={2}
-          style={{ color: 'var(--accent-light)', flexShrink: 0 }}
-        />
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 }}>
+        <Sparkles size={14} strokeWidth={2} style={{ color: 'var(--accent)', flexShrink: 0 }} />
         <span
           style={{
-            fontSize: 'var(--text-sm)',
-            color: 'var(--text-tertiary)',
-            fontWeight: 'var(--weight-medium)',
+            fontSize: 'var(--text-md)',
+            color: 'var(--accent)',
+            fontWeight: 'var(--weight-semibold)',
           }}
         >
           AI 摘要{state.model ? ` · ${state.model}` : ''}
@@ -1411,8 +1404,10 @@ function AISummaryBlock({
             cursor: 'pointer',
             color: 'var(--text-tertiary)',
             display: 'flex',
-            padding: 2,
+            padding: 4,
+            borderRadius: 'var(--radius-sm)',
           }}
+          className="hover-bg"
         >
           <X size={14} strokeWidth={1.5} />
         </button>
@@ -1420,15 +1415,17 @@ function AISummaryBlock({
       {state.status === 'loading' && !state.text ? (
         <AISpinner label="生成中…" />
       ) : (
-        <div style={{ fontSize: 'var(--text-xl)', lineHeight: 1.7, color: 'var(--text-primary)' }}>
+        <div
+          style={{ fontSize: 'var(--text-lg)', lineHeight: 1.75, color: 'var(--text-secondary)' }}
+        >
           {lines.map((line, i) =>
             /^[-•·]\s*/.test(line) ? (
-              <div key={i} style={{ display: 'flex', gap: 8, margin: '2px 0' }}>
-                <span style={{ color: 'var(--text-tertiary)', flexShrink: 0 }}>·</span>
+              <div key={i} style={{ display: 'flex', gap: 10, margin: '6px 0' }}>
+                <span style={{ color: 'var(--accent)', flexShrink: 0 }}>•</span>
                 <span>{line.replace(/^[-•·]\s*/, '')}</span>
               </div>
             ) : (
-              <p key={i} style={{ margin: '0 0 6px' }}>
+              <p key={i} style={{ margin: '0 0 8px' }}>
                 {line}
               </p>
             ),
@@ -1562,7 +1559,7 @@ if (typeof document !== 'undefined') {
     const style = document.createElement('style');
     style.id = id;
     style.textContent = `
-      .rss-article p { margin-bottom: 1.1em; }
+      .rss-article p { margin-bottom: 1.25em; }
       /* The meta rule above already sets the gap; a leading margin (or a heading's
          margin-top) would stack on top of it and open a blank band. */
       .rss-article > :first-child { margin-top: 0; }
@@ -1578,14 +1575,14 @@ if (typeof document !== 'undefined') {
       .rss-article h1 { font-size: 1.4em; }
       .rss-article h2 { font-size: 1.2em; }
       .rss-article h3 { font-size: 1.05em; }
-      .rss-article a { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
+      .rss-article a { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 1px; }
       .rss-article img, .rss-article video, .rss-article iframe, .rss-article embed { max-width: 100%; height: auto; }
-      .rss-article img { border-radius: var(--radius-sm); margin: 1em 0; }
+      .rss-article img { border-radius: var(--radius-md); margin: 1.4em 0; }
       .rss-article table { max-width: 100%; overflow-x: auto; display: block; }
       .rss-article blockquote {
-        border-left: 3px solid var(--accent);
-        margin: 1.2em 0;
-        padding: 0.4em 0 0.4em 1.2em;
+        border-left: 2px solid var(--accent);
+        margin: 1.5em 0;
+        padding: 0.25em 0 0.25em 1.25em;
         color: var(--text-secondary);
         font-style: italic;
       }
@@ -1595,8 +1592,8 @@ if (typeof document !== 'undefined') {
         background: var(--bg-panel);
         border-radius: var(--radius-xs);
       }
-      .rss-article pre { padding: 1em; overflow-x: auto; margin: 1em 0; }
-      .rss-article code { padding: 0.1em 0.3em; }
+      .rss-article pre { padding: 1.1em 1.25em; border-radius: var(--radius-md); border: 1px solid var(--border-light); overflow-x: auto; margin: 1.2em 0; }
+      .rss-article code { padding: 0.12em 0.35em; }
       /* Chapter timestamps in show notes. Borrows the inline-code chip so a clock
          reads as data, then colours it as an action. */
       .rss-article button[data-seek] {
@@ -1604,9 +1601,9 @@ if (typeof document !== 'undefined') {
         font-size: 0.88em;
         font-variant-numeric: tabular-nums;
         color: var(--accent);
-        background: var(--bg-panel);
-        border: 1px solid var(--border-light);
-        border-radius: var(--radius-xs);
+        background: var(--bg-surface-subtle);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-sm);
         padding: 0 0.35em;
         margin: 0;
         line-height: 1.5;

@@ -28,11 +28,11 @@ const labelStyle: React.CSSProperties = {
 
 const inputStyle: React.CSSProperties = {
   width: '100%',
-  padding: '8px 10px',
+  padding: '8px 12px',
   fontSize: 'var(--text-md)',
   background: 'var(--bg)',
   border: '1px solid var(--border)',
-  borderRadius: 'var(--radius-sm)',
+  borderRadius: 'var(--radius-md)',
   color: 'var(--text-primary)',
   outline: 'none',
   transition: 'border-color 0.15s',
@@ -41,7 +41,7 @@ const inputStyle: React.CSSProperties = {
 
 const primaryBtnStyle: React.CSSProperties = {
   padding: '8px 16px',
-  borderRadius: 'var(--radius-sm)',
+  borderRadius: 'var(--radius-md)',
   fontSize: 'var(--text-md)',
   fontWeight: 'var(--weight-medium)',
   background: 'var(--accent)',
@@ -56,12 +56,12 @@ const primaryBtnStyle: React.CSSProperties = {
 
 const secondaryBtnStyle: React.CSSProperties = {
   padding: '8px 14px',
-  borderRadius: 'var(--radius-sm)',
+  borderRadius: 'var(--radius-md)',
   fontSize: 'var(--text-md)',
   fontWeight: 'var(--weight-medium)',
-  background: 'var(--bg-selected)',
+  background: 'var(--bg-panel)',
   color: 'var(--text-secondary)',
-  border: 'none',
+  border: '1px solid var(--border)',
   whiteSpace: 'nowrap',
 };
 

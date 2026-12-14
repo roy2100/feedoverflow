@@ -165,7 +165,7 @@ export default function FeedSidebar({
       {/* Header */}
       <div
         style={{
-          padding: isMobile ? '16px 16px 14px' : '16px 14px 12px',
+          padding: isMobile ? '16px 16px 14px' : '14px 14px 12px',
           borderBottom: '1px solid var(--border-light)',
           display: 'flex',
           alignItems: 'center',
@@ -180,29 +180,28 @@ export default function FeedSidebar({
           )}
           <span
             style={{
-              fontSize: isMobile ? 'var(--text-xl)' : 'var(--text-sm)',
+              fontSize: isMobile ? 'var(--text-xl)' : 'var(--text-lg)',
               fontWeight: 'var(--weight-semibold)',
-              letterSpacing: isMobile ? 0 : '0.08em',
-              textTransform: isMobile ? 'none' : 'uppercase',
-              color: isMobile ? 'var(--text-primary)' : 'var(--text-tertiary)',
+              letterSpacing: '-0.01em',
+              color: 'var(--text-primary)',
             }}
           >
             订阅
           </span>
         </div>
-        <div style={{ display: 'flex', gap: isMobile ? 8 : 4 }}>
-          <IconBtn onClick={onRefresh} title="刷新" isMobile={isMobile}>
-            <RefreshCw size={isMobile ? 17 : 13} />
+        <div style={{ display: 'flex', gap: isMobile ? 8 : 2 }}>
+          <IconBtn onClick={onRefresh} title="刷新">
+            <RefreshCw size={isMobile ? 17 : 14} />
           </IconBtn>
           {/* Not a gear: the gear is 设置 in the footer, and two of them meant two
               different things. This one manages content — 订阅源 and 合集. */}
           {onOpenManageModal && (
-            <IconBtn onClick={onOpenManageModal} title="管理订阅源与合集" isMobile={isMobile}>
-              <SquarePen size={isMobile ? 17 : 13} />
+            <IconBtn onClick={onOpenManageModal} title="管理订阅源与合集">
+              <SquarePen size={isMobile ? 17 : 14} />
             </IconBtn>
           )}
-          <IconBtn onClick={onOpenAddModal} title="添加订阅" isMobile={isMobile}>
-            <Plus size={isMobile ? 17 : 13} />
+          <IconBtn onClick={onOpenAddModal} title="添加订阅">
+            <Plus size={isMobile ? 17 : 14} />
           </IconBtn>
         </div>
       </div>
@@ -212,7 +211,7 @@ export default function FeedSidebar({
         <form
           onSubmit={handleSubmit}
           style={{
-            padding: isMobile ? '12px 16px 4px' : '10px 12px 6px',
+            padding: isMobile ? '12px 16px 6px' : '12px 12px 8px',
             position: 'relative',
             display: 'flex',
             alignItems: 'center',
@@ -222,7 +221,7 @@ export default function FeedSidebar({
             size={13}
             style={{
               position: 'absolute',
-              left: isMobile ? 26 : 22,
+              left: isMobile ? 28 : 22,
               color: 'var(--text-tertiary)',
               pointerEvents: 'none',
             }}
@@ -239,14 +238,16 @@ export default function FeedSidebar({
             style={{
               width: '100%',
               padding: isMobile
-                ? '9px 28px 9px 30px'
-                : `6px ${20 + (scopeToggle ? 20 : 0) + (query ? 20 : 0)}px 6px 28px`,
+                ? '10px 28px 10px 32px'
+                : `6px ${20 + (scopeToggle ? 20 : 0) + (query ? 20 : 0)}px 6px 30px`,
               fontSize: isMobile ? 'var(--text-xl)' : 'var(--text-md)',
               color: 'var(--text-primary)',
-              background: 'var(--bg)',
+              background: 'var(--bg-reader)',
               border: '1px solid var(--border)',
-              borderRadius: 'var(--radius-sm)',
+              borderRadius: 'var(--radius-md)',
+              boxShadow: 'var(--shadow-xs)',
               outline: 'none',
+              transition: 'border-color 0.15s',
             }}
           />
           <div
@@ -303,7 +304,7 @@ export default function FeedSidebar({
       )}
 
       {/* Nav */}
-      <nav style={{ flex: 1, overflowY: 'auto', padding: isMobile ? '8px 0 0' : '4px 0 0' }}>
+      <nav style={{ flex: 1, overflowY: 'auto', padding: isMobile ? '8px 0 12px' : '6px 0 12px' }}>
         {!isMobile && <SectionLabel>智能订阅</SectionLabel>}
         {isMobile && <SectionLabel>智能订阅</SectionLabel>}
 
@@ -352,7 +353,7 @@ export default function FeedSidebar({
             订阅源 below: creating and editing them lives in the 管理 modal's 合集
             tab, so an empty section has nothing to offer and doesn't render. */}
         {collections.length > 0 && (
-          <SectionLabel style={{ marginTop: 8 }}>合集 ({collections.length})</SectionLabel>
+          <SectionLabel style={{ marginTop: 14 }}>合集 ({collections.length})</SectionLabel>
         )}
         {collections.map((collection) => (
           <NavItem
@@ -368,7 +369,7 @@ export default function FeedSidebar({
 
         {/* Feed list */}
         {activeFeeds.length > 0 && (
-          <SectionLabel style={{ marginTop: 8 }}>订阅源 ({activeFeeds.length})</SectionLabel>
+          <SectionLabel style={{ marginTop: 14 }}>订阅源 ({activeFeeds.length})</SectionLabel>
         )}
         {activeFeeds.map((feed) => {
           const isSelected = hlType === 'feed' && hlFeedId === feed.id;
@@ -396,11 +397,11 @@ export default function FeedSidebar({
                 display: 'flex',
                 alignItems: 'center',
                 gap: 4,
-                marginTop: 10,
-                padding: '2px 12px 6px',
+                marginTop: 14,
+                padding: '4px 16px 6px',
                 fontSize: 'var(--text-xs)',
                 fontWeight: 'var(--weight-semibold)',
-                letterSpacing: '0.1em',
+                letterSpacing: '0.06em',
                 color: 'var(--text-tertiary)',
                 background: 'none',
                 border: 'none',
@@ -435,7 +436,7 @@ export default function FeedSidebar({
         <div
           style={{
             borderTop: '1px solid var(--border-light)',
-            padding: '8px 12px',
+            padding: '10px 14px',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
@@ -465,11 +466,10 @@ export default function FeedSidebar({
 interface IconBtnProps {
   onClick: () => void;
   title: string;
-  isMobile?: boolean;
   children: React.ReactNode;
 }
 
-function IconBtn({ onClick, title, isMobile, children }: IconBtnProps) {
+function IconBtn({ onClick, title, children }: IconBtnProps) {
   return (
     <button
       onClick={onClick}
@@ -477,8 +477,8 @@ function IconBtn({ onClick, title, isMobile, children }: IconBtnProps) {
       aria-label={title}
       style={{
         color: 'var(--text-tertiary)',
-        padding: isMobile ? 6 : 4,
-        borderRadius: 'var(--radius-sm)',
+        padding: 6,
+        borderRadius: 'var(--radius-md)',
         transition: 'color 0.15s, background 0.15s',
         background: 'none',
         border: 'none',
@@ -502,11 +502,10 @@ function SectionLabel({ children, style }: SectionLabelProps) {
   return (
     <div
       style={{
-        padding: '2px 12px 6px',
+        padding: '4px 16px 6px',
         fontSize: 'var(--text-xs)',
         fontWeight: 'var(--weight-semibold)',
-        letterSpacing: '0.1em',
-        textTransform: 'uppercase',
+        letterSpacing: '0.06em',
         color: 'var(--text-tertiary)',
         ...style,
       }}
@@ -546,11 +545,13 @@ function NavItem({
     <button
       onClick={onClick}
       style={{
-        width: '100%',
+        width: isMobile ? '100%' : 'calc(100% - 16px)',
+        margin: isMobile ? 0 : '1px 8px',
         display: 'flex',
         alignItems: 'center',
-        padding: isMobile ? '11px 16px' : '6px 12px',
-        gap: isMobile ? 12 : 8,
+        padding: isMobile ? '12px 16px' : '6px 10px',
+        gap: isMobile ? 12 : 10,
+        ...(isMobile ? {} : { borderRadius: 'var(--radius-md)' }),
         background: hl ? 'var(--bg-selected)' : 'transparent',
         color: hl
           ? 'var(--text-primary)'
@@ -559,13 +560,14 @@ function NavItem({
             : 'var(--text-secondary)',
         opacity: muted && !hl ? 0.8 : 1,
         fontSize: isMobile ? 'var(--text-xl)' : 'var(--text-md)',
-        fontWeight: hl ? 'var(--weight-medium)' : 'var(--weight-regular)',
+        fontWeight: 'var(--weight-regular)',
         textAlign: 'left',
         border: 'none',
         cursor: 'default',
-        transition: 'background 0.1s, color 0.1s',
+        transition: 'background 0.12s, color 0.12s',
         borderBottom: isMobile ? '1px solid var(--border-light)' : 'none',
       }}
+      className={!hl && !isMobile ? 'hover-bg' : undefined}
     >
       {icon && (
         <span style={{ color: iconColor, display: 'flex', alignItems: 'center', flexShrink: 0 }}>
