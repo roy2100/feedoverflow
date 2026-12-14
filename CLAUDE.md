@@ -48,6 +48,15 @@ Hover color is a `.hover-*` class in `index.css`, never `onMouseEnter` writing t
 Handlers are for logic: the rows in `FeedsPanel` and `CollectionsPanel` reveal actions and disarm a
 pending delete from React state.
 
+Visual design reference lives in Stitch project `14960838781610591319` ("FeedOverflow —
+Commercial-Grade RSS Reader Polish") with design system `assets/647ef5bc3725406ea02e5346ace45582`
+(Daylight Editorial palette: `#f6f2f7` / `#fbf8fc` / `#ffffff`, primary `#004642`, monochrome
+sidebar icons). Reuse this project and design system when generating new screens or modals rather
+than creating a new project; existing screens cover the desktop three-pane workspace
+(`528ebafcfb3447948714b928a905b809`), Manage Feeds modal (`9a4bfa36b5914ffab234e2e37b30a7f8`),
+Add Feed modal (`238a7a4f996c4d70ab12eaed3ebb630f`), and Settings modal
+(`508ae1e1a914495699ec0a78b9f9f44d`).
+
 ## Deployment
 
 Single-user macOS app, publicly reachable at `https://rss.royl.uk:8443` via a rathole tunnel to an
