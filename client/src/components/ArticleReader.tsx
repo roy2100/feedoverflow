@@ -711,7 +711,7 @@ export default function ArticleReader({
             fontWeight: 'var(--weight-semibold)',
             lineHeight: 1.32,
             color: 'var(--text-primary)',
-            marginBottom: article.titleZh?.trim() ? 8 : 16,
+            marginBottom: article.titleZh?.trim() ? 6 : 12,
             letterSpacing: '-0.02em',
           }}
         >
@@ -724,7 +724,7 @@ export default function ArticleReader({
               lineHeight: 1.5,
               color: 'var(--text-secondary)',
               opacity: 0.85,
-              marginBottom: 20,
+              marginBottom: 12,
             }}
           >
             {decodeEntities(article.title)}
@@ -739,8 +739,8 @@ export default function ArticleReader({
             gap: isMobile ? 10 : 16,
             // The body's own line-height (1.85) already adds ~7px of half-leading above
             // the first line, so the visual gap under the rule reads larger than this.
-            marginBottom: 32,
-            paddingBottom: 20,
+            marginBottom: 20,
+            paddingBottom: 10,
             borderBottom: '1px solid var(--border-light)',
             // Desktop keeps byline and actions on one line: with `wrap`, flex breaks
             // lines on content size *before* shrinking, so the actions group jumped to

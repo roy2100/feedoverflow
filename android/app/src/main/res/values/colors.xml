@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="bg_paper">#F5F2EE</color>
-    <color name="bg_panel">#EEEAE4</color>
-    <color name="accent">#2B5C5C</color>
-    <color name="accent_pressed">#224949</color>
-    <color name="text_primary">#1C1917</color>
-    <color name="text_secondary">#78716C</color>
-    <color name="border_subtle">#DDD7CE</color>
+    <color name="bg_paper">#F6F2F7</color>
+    <color name="bg_panel">#F0EDF1</color>
+    <color name="accent">#004642</color>
+    <color name="accent_pressed">#003532</color>
+    <color name="text_primary">#1B1B1E</color>
+    <color name="text_secondary">#6F7978</color>
+    <color name="border_subtle">#D6DCDB</color>
     <color name="white">#FFFFFF</color>
 </resources>
