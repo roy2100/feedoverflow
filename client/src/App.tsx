@@ -20,6 +20,14 @@ import TrendChart from './components/TrendChart';
 import { useIsMobile } from './hooks/useIsMobile';
 import { HtmlAudioEngine, NativeAudioEngine, type AudioEngine } from './lib/audioEngine';
 import {
+  IS_IOS_WEBKIT,
+  PANEL_DEPTH,
+  pathTo,
+  readMobilePage,
+  readMobilePath,
+  stepsBackTo,
+} from './lib/mobileHistory';
+import {
   getNativeBridge,
   notifyNativePushState,
   registerNativeCallbacks,
@@ -34,20 +42,54 @@ import { useStore } from './store';
 import type { AudioCtxValue, Article, MobilePage } from './types';
 import { emptyTextOf, searchTabOf, viewTitle } from './viewTitle';
 
-// Panel nesting depth (订阅源 → 列表 → 文章) — what the slide animation reads.
-// Deliberately *not* mirrored into browser history: iOS's edge-swipe is a native,
-// gesture-driven animation of a history navigation that we would then animate a
-// second time from `popstate`, and the two cannot be kept in sync (WebKit reports
-// the pop after the fact — no gesture start, progress, or cancel). That coupling
-// was the single cause of a long run of iOS-only rendering bugs. The cost of
-// dropping it is that the edge-swipe no longer goes back; the in-app ← arrow does.
-// Rationale: docs/plan-drop-mobile-history.md.
-const PANEL_DEPTH: Record<MobilePage, number> = { feeds: 0, list: 1, article: 2 };
+// Mobile panels are mirrored into browser history, so iOS's edge-swipe and Android
+// back walk them. On iOS, only an unsolicited `popstate` (native edge-swipe) skips
+// the CSS slide; forward pushes and in-app ← (`history.go`) still animate because
+// WebKit runs no gesture animation for them. Design:
+// docs/plan-mobile-back-navigation.md.
+const PANEL_SLIDE_TRANSITION = IS_IOS_WEBKIT
+  ? 'transform 0.32s cubic-bezier(0.32, 0.72, 0, 1)'
+  : 'transform 0.28s cubic-bezier(0.4, 0, 0.2, 1)';
+const PANEL_DIM_TRANSITION = IS_IOS_WEBKIT ? 'opacity 0.32s ease' : 'opacity 0.28s ease';
+
+function clearBackGesture(el: HTMLElement | null) {
+  if (!el) return;
+  delete el.dataset.backGesturing;
+  el.style.removeProperty('--back-progress');
+}
 
 export default function App() {
   const [authed, setAuthed] = useState<boolean | null>(null); // null=checking, false=unauthed, true=authed
   const isMobile = useIsMobile();
-  const [mobilePage, navigateMobile] = useState<MobilePage>('feeds');
+  const [mobilePage, setMobilePage] = useState<MobilePage>('feeds');
+  // Suppresses the CSS slide on the render driven by a native iOS edge-swipe so it
+  // does not play a second animation over WebKit's gesture.
+  const [instantPanel, setInstantPanel] = useState(false);
+  // Target of an in-flight programmatic `history.go(-steps)` (e.g. in-app ← tap),
+  // distinguishing it from an iOS native edge-swipe when `popstate` arrives.
+  const pendingPopTargetRef = useRef<MobilePage | null>(null);
+  // The current panel path lives on the history entry, not in React state, so
+  // callbacks captured in earlier renders still see where the user actually is.
+  const navigateMobile = (page: MobilePage) => {
+    const path = readMobilePath(window.history.state);
+    const current = path[path.length - 1];
+    if (page === current) return;
+    if (PANEL_DEPTH[page] < PANEL_DEPTH[current]) {
+      // Shallower: walk the history. The panel changes in the popstate listener,
+      // so the arrow, the iOS edge-swipe and Android back all land in one place.
+      if (pendingPopTargetRef.current === page) return;
+      const steps = stepsBackTo(path, page);
+      if (steps > 0) {
+        pendingPopTargetRef.current = page;
+        window.history.go(-steps);
+      }
+      return;
+    }
+    pendingPopTargetRef.current = null;
+    window.history.pushState(pathTo(path, page), '');
+    setInstantPanel(false);
+    setMobilePage(page);
+  };
   // One modal manages both 订阅源 and 合集; `sub` opens it straight into the add
   // form, which is what keeps the toolbar's + a one-click path.
   const [manage, setManage] = useState<{
@@ -72,6 +114,23 @@ export default function App() {
   const isBuffering = useSyncExternalStore(subscribeEngine, () => engine.getSnapshot().isBuffering);
   const readerRef = useRef<HTMLDivElement>(null);
   const mobilePanelsRef = useRef<HTMLDivElement>(null);
+
+  // Every mobile panel change that goes backwards arrives here: the in-app arrow,
+  // iOS edge-swipe, Android back. Entries are normalized to the root on mount so a
+  // reload that lands on a deep entry does not render it under a fresh 订阅源.
+  useEffect(() => {
+    window.history.replaceState(pathTo([], 'feeds'), '');
+    const onPop = (e: PopStateEvent) => {
+      const expected = pendingPopTargetRef.current;
+      pendingPopTargetRef.current = null;
+      clearBackGesture(mobilePanelsRef.current);
+      const next = readMobilePage(e.state);
+      setInstantPanel(IS_IOS_WEBKIT && expected !== next);
+      setMobilePage(next);
+    };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
 
   const {
     feeds,
@@ -188,6 +247,10 @@ export default function App() {
       const article = await fetchArticleById(id);
       if (!article) return;
       selectArticle(article);
+      // Arriving from the root, put 列表 under the article so ← returns to the list
+      // the user had loaded, as it always has on Android. Without it the stack
+      // would be [feeds, article] and ← would skip straight to 订阅源.
+      if (readMobilePath(window.history.state).at(-1) === 'feeds') navigateMobile('list');
       navigateMobile('article');
     },
     [fetchArticleById, selectArticle],
@@ -213,7 +276,12 @@ export default function App() {
       // every reload, and it would follow anything the user bookmarks or shares.
       params.delete('article');
       const rest = params.toString();
-      window.history.replaceState(null, '', window.location.pathname + (rest ? `?${rest}` : ''));
+      // Keep the history state: nulling it would orphan the panel path the entry carries.
+      window.history.replaceState(
+        window.history.state,
+        '',
+        window.location.pathname + (rest ? `?${rest}` : ''),
+      );
       void openArticleById(initial);
     }
 
@@ -247,13 +315,6 @@ export default function App() {
     getNativeBridge()?.setCanGoBack(canGoBack);
   }, [canGoBack]);
 
-  const clearBackGesture = () => {
-    const el = mobilePanelsRef.current;
-    if (!el) return;
-    delete el.dataset.backGesturing;
-    el.style.removeProperty('--back-progress');
-  };
-
   const nativeHandlersRef = useRef({
     onBack: () => {},
     onBackProgress: (_progress: number) => {},
@@ -265,7 +326,7 @@ export default function App() {
   });
   nativeHandlersRef.current = {
     onBack: () => {
-      clearBackGesture();
+      clearBackGesture(mobilePanelsRef.current);
       if (manage !== null || showSettingsModal) {
         document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
         return;
@@ -289,7 +350,7 @@ export default function App() {
       el.style.setProperty('--back-progress', clamped.toFixed(3));
     },
     onBackCancel: () => {
-      clearBackGesture();
+      clearBackGesture(mobilePanelsRef.current);
     },
     onAudioState: (state) => {
       if (!(engine instanceof NativeAudioEngine)) return;
@@ -326,7 +387,7 @@ export default function App() {
       setManage({ tab: 'feeds', sub: 'add-feed', initialUrl: url });
     },
     openView: (view) => {
-      clearBackGesture();
+      clearBackGesture(mobilePanelsRef.current);
       setManage(null);
       setShowSettingsModal(false);
       if (view === 'search') {
@@ -461,7 +522,7 @@ export default function App() {
             position: 'absolute',
             inset: 0,
             transform: tx,
-            transition: 'transform 0.28s cubic-bezier(0.4, 0, 0.2, 1)',
+            transition: instantPanel ? 'none' : PANEL_SLIDE_TRANSITION,
             // No `will-change`: WebKit composites a running transform transition
             // on its own, while a permanent hint pins every panel — and the
             // scroll container inside it — to a GPU layer for the app's lifetime,
@@ -478,7 +539,7 @@ export default function App() {
               background: 'rgba(28, 25, 23, 0.28)',
               pointerEvents: 'none',
               opacity: rel < 0 ? 1 : 0,
-              transition: 'opacity 0.28s ease',
+              transition: instantPanel ? 'none' : PANEL_DIM_TRANSITION,
             }}
           />
         </div>

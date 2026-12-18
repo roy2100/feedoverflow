@@ -101,10 +101,15 @@ client/             Vite + React + TypeScript (port 3000)
   src/pages/        mobile single-pane wrappers (FeedsPage, ListPage, ReaderPage)
 ```
 
-The mobile panel (订阅源 → 列表 → 文章) is plain React state in `App.tsx`, deliberately **not**
-mirrored into browser history — don't reintroduce `pushState` here. Back is the in-app ← arrow
-only; the edge-swipe does nothing. The iOS-only rendering bugs that came out of the coupling are
-catalogued in `docs/plan-drop-mobile-history.md`.
+The mobile panel (订阅源 → 列表 → 文章) is mirrored into browser history (`lib/mobileHistory.ts`,
+`navigateMobile` in `App.tsx`): a forward move is a `pushState` carrying the panel path, a backward
+move is `history.go(-n)`, and the panel changes only in the `popstate` listener. The ← arrow, the
+iOS edge-swipe and Android back all walk that one path — don't add a second route that sets the
+panel directly. On iOS (`IS_IOS_WEBKIT`), only an unsolicited `popstate` (native edge-swipe) skips
+the CSS slide via `instantPanel`; forward pushes and programmatic ← taps (`history.go`, tracked by
+`pendingPopTargetRef`) still animate because WebKit runs no gesture animation for them. Android
+always animates. Rationale and the iOS bugs this guards against:
+`docs/plan-mobile-back-navigation.md`.
 
 Since iOS 26 an installed web app gets a system Liquid Glass blur over its top ~40pt, drawn above
 the page. It is **accepted as-is** — don't try to fix it again. Both attempts failed on an iOS 27

@@ -1,5 +1,8 @@
 # Plan: drop the mobile history stack
 
+> **Superseded by `plan-mobile-back-navigation.md`.** The history stack is back, and the
+> CSS slide is off on iOS only. Kept for the coupling analysis.
+
 ## Goal
 
 Remove `useMobilePanelHistory` and let the three mobile panels be driven by plain

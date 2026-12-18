@@ -246,8 +246,7 @@ describe('push deep link — back out of the reader', () => {
 
     fireEvent.click(screen.getByText('文章列表'));
 
-    // Back is the in-app arrow only — there is no history entry behind the reader
-    // and no popstate involved (docs/plan-drop-mobile-history.md).
-    expect(readerPanel().style.transform).toBe('translateX(100%)');
+    // The arrow walks the history; the panel follows the popstate it produces.
+    await waitFor(() => expect(readerPanel().style.transform).toBe('translateX(100%)'));
   });
 });
