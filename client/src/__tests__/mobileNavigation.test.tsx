@@ -1,13 +1,9 @@
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
-vi.mock('../lib/mobileHistory', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../lib/mobileHistory')>();
-  return { ...actual, IS_IOS_WEBKIT: true };
-});
-
 import App from '../App';
 import { useStore } from '../store';
+import type { MockNavigation } from './setup';
 
 function jsonRes(body: unknown) {
   return { ok: true, status: 200, json: () => Promise.resolve(body) } as unknown as Response;
@@ -68,8 +64,8 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe('mobile navigation on iOS WebKit', () => {
-  it('animates forward and in-app back, but skips transition on unsolicited popstate', async () => {
+describe('mobile navigation via window.navigation', () => {
+  it('animates forward and in-app back, but skips transition when hasUAVisualTransition is true', async () => {
     window.history.replaceState(null, '', '/?article=a1');
     render(<App />);
 
@@ -77,15 +73,15 @@ describe('mobile navigation on iOS WebKit', () => {
     await waitFor(() => expect(panel(2).style.transform).toBe('translateX(0)'));
     expect(panel(2).style.transition).not.toBe('none');
 
-    // In-app ← triggers history.go(-1) with a tracked target: keeps the slide.
+    // In-app ← triggers traverseTo with hasUAVisualTransition = false: keeps the slide.
     fireEvent.click(screen.getByText('文章列表'));
     await waitFor(() => expect(panel(2).style.transform).toBe('translateX(100%)'));
     expect(panel(2).style.transition).not.toBe('none');
 
-    // Unsolicited popstate (native edge-swipe) skips the CSS transition.
-    window.dispatchEvent(
-      new PopStateEvent('popstate', { state: { fo: 'feeds', path: ['feeds'] } }),
-    );
+    // Native edge-swipe / predictive back sets hasUAVisualTransition = true: skips CSS slide.
+    const nav = window.navigation as MockNavigation;
+    const rootKey = nav.entries()[0].key;
+    nav.__simulateUATraverse(rootKey);
     await waitFor(() => expect(panel(1).style.transform).toBe('translateX(100%)'));
     expect(panel(1).style.transition).toBe('none');
   });

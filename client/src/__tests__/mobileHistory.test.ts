@@ -1,84 +1,41 @@
 import { describe, it, expect } from 'vitest';
 
-import {
-  isIosWebKit,
-  pathTo,
-  readMobilePage,
-  readMobilePath,
-  stepsBackTo,
-} from '../lib/mobileHistory';
+import { findBackEntryKey, readMobilePage } from '../lib/mobileHistory';
 
-describe('readMobilePath', () => {
-  it('falls back to the root for a missing or foreign state', () => {
-    expect(readMobilePath(null)).toEqual(['feeds']);
-    expect(readMobilePath({ fo: 'list' })).toEqual(['feeds']);
-    expect(readMobilePath({ path: ['feeds', 'bogus'] })).toEqual(['feeds']);
-  });
-
-  it('keeps only known panels from a stored path', () => {
-    expect(readMobilePath({ path: ['feeds', 'list', 'article'] })).toEqual([
-      'feeds',
-      'list',
-      'article',
-    ]);
-  });
-});
+function entry(key: string, state: unknown) {
+  return { key, getState: () => state };
+}
 
 describe('readMobilePage', () => {
-  it('reads the shown panel, defaulting to the root', () => {
-    expect(readMobilePage({ fo: 'article', path: ['feeds', 'list', 'article'] })).toBe('article');
+  it('returns the stored panel and falls back to feeds for missing or foreign state', () => {
+    expect(readMobilePage({ fo: 'article' })).toBe('article');
+    expect(readMobilePage({ fo: 'list' })).toBe('list');
     expect(readMobilePage(null)).toBe('feeds');
-    expect(readMobilePage({ fo: 'nope' })).toBe('feeds');
+    expect(readMobilePage(undefined)).toBe('feeds');
+    expect(readMobilePage({ fo: 'unknown' })).toBe('feeds');
   });
 });
 
-describe('pathTo', () => {
-  it('appends the target and marks it as shown', () => {
-    expect(pathTo(['feeds'], 'list')).toEqual({ fo: 'list', path: ['feeds', 'list'] });
-  });
-});
-
-describe('stepsBackTo', () => {
-  it('is 0 for the current panel or a deeper one (a push, not a traversal)', () => {
-    expect(stepsBackTo(['feeds', 'list'], 'list')).toBe(0);
-    expect(stepsBackTo(['feeds', 'list'], 'article')).toBe(0);
-  });
-
-  it('counts one step per panel back to a shallower target', () => {
-    expect(stepsBackTo(['feeds', 'list', 'article'], 'list')).toBe(1);
-    expect(stepsBackTo(['feeds', 'list', 'article'], 'feeds')).toBe(2);
+describe('findBackEntryKey', () => {
+  it('finds the nearest preceding entry at or above the target depth', () => {
+    const entries = [
+      entry('k1', { fo: 'feeds' }),
+      entry('k2', { fo: 'list' }),
+      entry('k3', { fo: 'article' }),
+    ];
+    expect(findBackEntryKey(entries, 2, 'list')).toBe('k2');
+    expect(findBackEntryKey(entries, 2, 'feeds')).toBe('k1');
+    expect(findBackEntryKey(entries, 1, 'feeds')).toBe('k1');
+    expect(findBackEntryKey(entries, 0, 'feeds')).toBeNull();
   });
 
-  it('lands on the nearest shallower entry when the target is not on the stack', () => {
-    // Deep link: article opened over the root, no 列表 ever pushed.
-    expect(stepsBackTo(['feeds', 'article'], 'list')).toBe(1);
-  });
-});
-
-describe('isIosWebKit', () => {
-  const nav = (userAgent: string, platform = '', maxTouchPoints = 0) => ({
-    userAgent,
-    platform,
-    maxTouchPoints,
+  it('lands on feeds when an intermediate list entry is absent', () => {
+    const entries = [entry('k1', { fo: 'feeds' }), entry('k2', { fo: 'article' })];
+    expect(findBackEntryKey(entries, 1, 'list')).toBe('k1');
   });
 
-  it('detects iPhone and iPad user agents', () => {
-    expect(isIosWebKit(nav('Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X)'))).toBe(true);
-    expect(isIosWebKit(nav('Mozilla/5.0 (iPad; CPU OS 26_0 like Mac OS X)'))).toBe(true);
-  });
-
-  it('detects iPadOS requesting the desktop site', () => {
-    expect(isIosWebKit(nav('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', 'MacIntel', 5))).toBe(
-      true,
-    );
-  });
-
-  it('does not match Android or desktop Mac', () => {
-    expect(isIosWebKit(nav('Mozilla/5.0 (Linux; Android 14; Pixel 8)', 'Linux armv8l', 5))).toBe(
-      false,
-    );
-    expect(isIosWebKit(nav('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', 'MacIntel', 0))).toBe(
-      false,
-    );
+  it('treats foreign leftover entries as root', () => {
+    const entries = [entry('k0', null), entry('k1', { fo: 'list' })];
+    expect(findBackEntryKey(entries, 1, 'feeds')).toBe('k0');
   });
 });

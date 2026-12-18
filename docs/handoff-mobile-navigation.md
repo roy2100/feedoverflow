@@ -1,133 +1,72 @@
-# Handoff: mobile back navigation (iOS-first)
+# Handoff: mobile back navigation (`window.navigation`)
 
 Audience: an agent picking this up to keep optimizing mobile navigation.
-Read `CLAUDE.md` first (constraints), then `docs/plan-mobile-back-navigation.md`
-(design + decisions), then this file for the state of play.
+Read `CLAUDE.md` first (constraints) and `docs/plan-mobile-back-navigation.md`
+(background on prior iOS bugs), then this file for the current state.
 
-## Status at handoff
+## Browser compatibility target
 
-- **Implemented, not committed.** Working tree on `main` (commit base `73ebf47`).
-- **Not verified on a real iPhone.** Everything below that says "device" is a
-  hypothesis until someone runs the checklist. No device was available here.
-- Client checks green: `cd client && npm run typecheck && npx vitest run` (326 pass);
-  root `npm run lint` and `npm run fmt:check` pass.
-
-Uncommitted files:
-
-| file | change |
-|------|--------|
-| `client/src/lib/mobileHistory.ts` | new — path state, step arithmetic, iOS detection |
-| `client/src/App.tsx` | history-backed `navigateMobile`, `popstate` listener, transition gate, deep link |
-| `client/src/__tests__/mobileHistory.test.ts` | new — helper + UA tests |
-| `client/src/__tests__/pushDeepLink.test.tsx` | ← arrow now awaits the popstate |
-| `CLAUDE.md` | mobile paragraph rewritten (was "don't reintroduce pushState") |
-| `docs/plan-mobile-back-navigation.md` | new — plan + Outcome |
-| `docs/plan-drop-mobile-history.md` | marked superseded |
+- **Safari / iOS 26.2+** (`window.navigation` + `NavigateEvent.hasUAVisualTransition`)
+- **Chrome / Edge 118+** (Android PWA & WebView)
+- **No iOS < 26.2 or legacy `History API` fallback.**
 
 ## How it works now
 
 Three panels: 订阅源 (`feeds`, depth 0) → 列表 (`list`, 1) → 文章 (`article`, 2).
 
-- **History entries carry the path.** `pushState({ fo, path }, '')`. `fo` is the shown
-  panel; `path` is every panel from root. Helpers in `mobileHistory.ts`:
-  `readMobilePath`, `readMobilePage`, `pathTo`, `stepsBackTo`.
-- **`navigateMobile(page)`** (`App.tsx` ~line 61) reads the current entry from
-  `window.history.state`, not React state, so callbacks from earlier renders are safe.
+- **Navigation API entries carry `{ fo: MobilePage }`.** No `path` array is stored:
+  `navigation.entries()` already gives the full ordered same-origin stack with `key`,
+  `index`, and `getState()`. Helpers in `client/src/lib/mobileHistory.ts`:
+  `PANEL_DEPTH`, `readMobilePage`, `findBackEntryKey`, `ignoreAbort` (plus minimal
+  global TS declarations because TS 5.9 `lib.dom.d.ts` does not bundle them yet).
+- **`navigateMobile(page)`** (`App.tsx`) reads `navigation.currentEntry.getState()`,
+  not React state, so callbacks from earlier renders are safe.
   - same panel → no-op
-  - deeper → `pushState` + `setMobilePage`
-  - shallower → `history.go(-steps)`; the panel changes in `popstate`
-- **`popstate` listener** (~line 104) → `setMobilePage(readMobilePage(e.state))` and
-  clears the predictive-back gesture attribute.
-- **Mount** replaces the current entry with `{fo:'feeds', path:['feeds']}`.
-- **`IS_IOS_WEBKIT`** = `typeof navigator !== 'undefined' && isIosWebKit(navigator)`,
-  evaluated at module import. On iOS, only an unsolicited `popstate` (native
-  edge-swipe) sets `instantPanel = true` (`transition: none`). Forward pushes and
-  in-app ← taps (matched via `pendingPopTargetRef` before `history.go(-steps)`) still
-  animate with the iOS deceleration curve (`0.32s cubic-bezier(0.32, 0.72, 0, 1)`).
-  Android always animates (`0.28s cubic-bezier(0.4, 0, 0.2, 1)`).
-- **Deep link** (`openArticleById`, ~line 223): if current entry is root, push 列表
-  first, then 文章. Keeps ← → 列表 (Android's prior behaviour).
-- **Native shell** (`window.__foNative.onBack`, `setCanGoBack`) is unchanged in
-  contract; it calls the same `navigateMobile`.
+  - deeper → `navigation.navigate(window.location.href, { state: { fo: page }, history: 'push' })`
+  - shallower → `findBackEntryKey(nav.entries(), currentEntry.index, page)` → `navigation.traverseTo(key)` (idempotent on rapid double-tap)
+  - `ignoreAbort(...)` suppresses expected `AbortError` rejections when a newer
+    navigation supersedes an in-flight one.
+- **Single `navigate` listener** (`App.tsx`): intercepts same-pathname, non-reload,
+  non-hash, non-download, non-form navigations with `focusReset: 'manual'` and
+  `scroll: 'manual'`. Inside `handler()`:
+  - clears Android predictive-back gesture attributes
+  - sets `instantPanel = e.hasUAVisualTransition` (no UA sniffing, no pending-pop ref)
+  - calls `setMobilePage(next)`
+- **Mount** calls `navigation.updateCurrentEntry({ state: { fo: 'feeds' } })`.
+- **Deep link** (`openArticleById`): if current entry is `feeds`, pushes `list` first,
+  then `article`. Query-param cleanup (`?article=`) uses
+  `navigation.navigate(cleanUrl, { state: currentState, history: 'replace' })`.
+- **Easing**: `0.32s cubic-bezier(0.32, 0.72, 0, 1)` on transform (and `0.32s ease`
+  on dim), skipped whenever `instantPanel` is `true`.
+- **Native shell** (`window.__foNative.onBack`, `setCanGoBack`) is unchanged; it calls
+  the same `navigateMobile`.
 
-## Invariants — do not break without re-reading the plan
+## Invariants
 
-1. **One route changes the panel: `popstate`.** Do not add a `setMobilePage` call on a
-   backward path. A second route is how the iOS overlap/double-animation bugs came back
-   last time.
-2. **No app-driven slide on iOS native edge-swipe.** An unsolicited `popstate` on iOS
-   must set `instantPanel = true`, or the native swipe fights it
-   (`docs/issue-ios-swipe-back-scroll-stuck.md`). Forward pushes and in-app ← taps
-   (`history.go`) are safe to animate because WebKit runs no gesture animation for them.
-3. **No `will-change` on `.mobile-panel`.** It pinned GPU layers and left stale
-   hit-test regions (`e0081a9`, `issue-ios-pwa-list-scroll.md`).
-4. **`visiblePage` clamp stays.** `article` with no `selectedArticle` renders as
-   `list`; the store clears `selectedArticle` on every `loadArticles`.
-5. **Don't null `history.state` anywhere.** The `?article=` cleanup passes
-   `window.history.state` on purpose; `null` orphans the path.
+1. **One route changes the panel: `navigate` + `event.intercept()`.** Do not call
+   `setMobilePage` directly inside `navigateMobile`.
+2. **Respect `event.hasUAVisualTransition`.** Whenever the browser already animated
+   the transition (iOS edge-swipe, Chrome predictive back), set `instantPanel = true`.
+3. **No `will-change` on `.mobile-panel`.** Pinned GPU layers leave stale hit-test
+   regions after an iOS swipe-back (`issue-ios-swipe-back-scroll-stuck.md`).
+4. **`visiblePage` clamp stays.** `article` with no `selectedArticle` renders as `list`.
 
-## Known risks and open questions
+## Testing notes
 
-- **Device check is the real gate.** Specifically: iOS swipe preview when the DOM
-  swaps with no CSS motion; first-touch scroll after a swipe; leftover entries from
-  the previous build (they read as 订阅源 — cosmetic).
-- **Rapid double navigation.** `history.go` is async; two shallower moves in one tick
-  read the same entry. Not reachable by a finger, but unguarded.
-- **Deep-link ← lands on 列表 (the currently loaded one)**, not the article's feed.
-  Intentional; revisit only if the owner wants it.
-- **Android PWA** also gets system back via history now (side effect, untested on device).
-- **`ANIMATE_PANELS` uses UA sniffing.** Acceptable because it only removes motion the
-  native gesture already provides. A false positive on desktop Safari would just drop
-  the slide there, which is harmless. Desktop never calls `navigateMobile`.
+- `jsdom` 29 does not implement `window.navigation` yet.
+  `client/src/__tests__/setup.ts` installs a minimal spec-shaped mock before every
+  test (including `__simulateUATraverse(key)` to exercise `hasUAVisualTransition: true`).
+- `mobileHistory.test.ts` covers `readMobilePage` and `findBackEntryKey`.
+- `mobileNavigation.test.tsx` verifies forward, in-app `←`, and UA-animated traverse.
 
-## Verification checklist (iPhone PWA, installed)
+## Verification checklist (real devices)
 
-1. 订阅源 → 列表 → 文章. Each step appears with no animation (expected on iOS).
-2. Left-edge swipe from 文章: returns to 列表, no overlap. Repeat from 列表 → 订阅源.
-3. ← arrow does the same as the swipe.
-4. Scroll 列表, open an article, swipe back: first scroll touch works immediately.
-5. Push notification, app closed: article opens; ← goes to 列表.
-6. Push notification, app open on some list: article opens; ← returns to that list.
-7. Pull-to-refresh while reading: panel falls back to 列表, not an empty pane.
-8. Retest `issue-ios-pwa-list-scroll.md` (panels no longer promoted at rest).
-
-Android (for regression): PWA system back at 列表/文章 returns one panel, exits at 订阅源;
-APK predictive back still tracks the finger and cancel restores the panel.
-
-## Test coverage
-
-- `mobileHistory.test.ts` — path/step arithmetic, `readMobilePage` fallbacks, iOS UA matrix.
-- `nativeBridge.test.tsx` — Android back unwinding (passes; uses the deep-link
-  `openArticle` path, so it guards invariant from decision 6).
-- `pushDeepLink.test.tsx` — ← arrow after deep link.
-- `playbackResume.test.tsx` stubs `navigator` with `Object.create(navigator)`. That is
-  why `ANIMATE_PANELS` is a module constant, not read in render. Keep it that way.
-- **Gap:** no test exercises `navigateMobile` + `popstate` end-to-end in jsdom for the
-  forward/back sequence (feeds→list→article→list). Add one before changing the logic.
-
-## Optimization ideas (not started, ordered by expected value)
-
-1. **Get the device verdict first.** Everything else is guesswork until checklist 2 and 4 pass.
-2. **Forward-only transition on iOS.** A forward tap never competes with a native
-   gesture, so a short slide is safe there. Gate it so only `push` animates, never `popstate`.
-3. **Guard `navigateMobile` against overlapping `history.go`.** Track a pending-traversal
-   flag, or coalesce to the last requested target.
-4. **Add the end-to-end jsdom test** described above (history mocked or real jsdom traversal).
-5. **Consider a JS edge-swipe** only if arrow-only back grates. Scope is large
-   (touch tracking, thresholds, conflicts with horizontal scrollers in article HTML);
-   `plan-drop-mobile-history.md` argued against it.
-6. **Simplify `readMobilePath`.** The `path` array is only needed for `stepsBackTo`.
-   If future changes never need multi-level jumps, `fo` alone may suffice — but
-   keep the path while the deep-link stack logic depends on it.
-
-## Commands
-
-```bash
-cd client && npm run typecheck && npx vitest run
-cd client && npx vitest run src/__tests__/mobileHistory.test.ts
-cd .. && npm run lint && npm run fmt:check   # from repo root
-npm run dev                                  # Go server 3002 + client 3000
-```
-
-Commit convention (CLAUDE.md): Conventional Commits, English, direct on `main`.
-Nothing has been committed yet; ask the owner before committing.
+- **iPhone PWA (iOS 26.2+):**
+  1. 订阅源 → 列表 → 文章: each forward tap slides in smoothly.
+  2. In-app `←`: each back tap slides out smoothly (`hasUAVisualTransition === false`).
+  3. Left-edge swipe: single clean transition, no double animation or overlap (`hasUAVisualTransition === true`).
+  4. First scroll touch after swipe-back works immediately.
+  5. Push deep link (cold start): opens article; `←` and swipe-back return to 列表.
+- **Android PWA (Chrome 118+):**
+  - System back / edge-swipe steps back one panel at 列表/文章, exits at 订阅源.
+  - If Chrome plays a native predictive-back snapshot transition, `hasUAVisualTransition` suppresses the CSS slide automatically.

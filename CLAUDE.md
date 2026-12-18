@@ -101,14 +101,16 @@ client/             Vite + React + TypeScript (port 3000)
   src/pages/        mobile single-pane wrappers (FeedsPage, ListPage, ReaderPage)
 ```
 
-The mobile panel (订阅源 → 列表 → 文章) is mirrored into browser history (`lib/mobileHistory.ts`,
-`navigateMobile` in `App.tsx`): a forward move is a `pushState` carrying the panel path, a backward
-move is `history.go(-n)`, and the panel changes only in the `popstate` listener. The ← arrow, the
-iOS edge-swipe and Android back all walk that one path — don't add a second route that sets the
-panel directly. On iOS (`IS_IOS_WEBKIT`), only an unsolicited `popstate` (native edge-swipe) skips
-the CSS slide via `instantPanel`; forward pushes and programmatic ← taps (`history.go`, tracked by
-`pendingPopTargetRef`) still animate because WebKit runs no gesture animation for them. Android
-always animates. Rationale and the iOS bugs this guards against:
+The mobile panel (订阅源 → 列表 → 文章) is driven by the Navigation API (`window.navigation`,
+`lib/mobileHistory.ts`, `navigateMobile` in `App.tsx`) — targeting Safari/iOS 26.2+ and
+Chrome/Edge 118+ with no iOS < 26.2 or legacy `History API` fallback. Forward moves call
+`navigation.navigate(href, { state: { fo }, history: 'push' })`, backward moves call
+`navigation.traverseTo(key)` (idempotent, looked up via `navigation.entries()`), and every panel
+change commits inside the single `navigate` event's `event.intercept()` handler (with
+`focusReset: 'manual', scroll: 'manual'`). There is no UA sniffing or pending-pop ref:
+`event.hasUAVisualTransition` directly tells us when the browser already performed a native gesture
+transition (iOS edge-swipe or Chrome predictive back), so only those transitions set
+`instantPanel = true` (`transition: none`). Rationale and the iOS bugs this guards against:
 `docs/plan-mobile-back-navigation.md`.
 
 Since iOS 26 an installed web app gets a system Liquid Glass blur over its top ~40pt, drawn above
