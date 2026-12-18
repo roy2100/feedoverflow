@@ -18,8 +18,16 @@ import PodcastPlayer from './components/PodcastPlayer';
 import SettingsModal from './components/SettingsModal';
 import TrendChart from './components/TrendChart';
 import { useIsMobile } from './hooks/useIsMobile';
+import { useSwipeBack } from './hooks/useSwipeBack';
 import { HtmlAudioEngine, NativeAudioEngine, type AudioEngine } from './lib/audioEngine';
-import { PANEL_DEPTH, findBackEntryKey, ignoreAbort, readMobilePage } from './lib/mobileHistory';
+import {
+  IS_IOS_WEBKIT,
+  PANEL_DEPTH,
+  pathTo,
+  readMobilePage,
+  readMobilePath,
+  stepsBackTo,
+} from './lib/mobileHistory';
 import {
   getNativeBridge,
   notifyNativePushState,
@@ -35,11 +43,10 @@ import { useStore } from './store';
 import type { AudioCtxValue, Article, MobilePage } from './types';
 import { emptyTextOf, searchTabOf, viewTitle } from './viewTitle';
 
-// Mobile panels are mirrored into the Navigation API (`window.navigation`, targets
-// iOS/Safari 26.2+ and Chrome/Edge 118+), so iOS edge-swipe and Android system back
-// walk them. Every transition lands in the single `navigate` listener; when the
-// browser already ran its own gesture animation (`event.hasUAVisualTransition`),
-// the CSS slide is skipped to prevent double animations.
+// Mobile panels are mirrored into browser history (`pushState` / `history.go`), so
+// iOS edge-swipe and Android system back walk them. When the browser already ran
+// its own gesture animation (`PopStateEvent.hasUAVisualTransition`, Safari 18+ /
+// Chrome 118+), the CSS slide is skipped to prevent double animations.
 const PANEL_SLIDE_TRANSITION = 'transform 0.32s cubic-bezier(0.32, 0.72, 0, 1)';
 const PANEL_DIM_TRANSITION = 'opacity 0.32s ease';
 
@@ -47,6 +54,7 @@ function clearBackGesture(el: HTMLElement | null) {
   if (!el) return;
   delete el.dataset.backGesturing;
   el.style.removeProperty('--back-progress');
+  el.style.removeProperty('--back-travel');
 }
 
 export default function App() {
@@ -54,21 +62,36 @@ export default function App() {
   const isMobile = useIsMobile();
   const [mobilePage, setMobilePage] = useState<MobilePage>('feeds');
   // Suppresses the CSS slide when the browser already performed a visual transition
-  // (`NavigateEvent.hasUAVisualTransition`, e.g. iOS edge-swipe or Chrome predictive back).
+  // (`PopStateEvent.hasUAVisualTransition`, e.g. iOS edge-swipe or Chrome predictive back).
   const [instantPanel, setInstantPanel] = useState(false);
-  // The current panel lives on `navigation.currentEntry`, not React state, so
-  // callbacks captured in earlier renders always see where the user actually is.
+  // Guards against overlapping `history.go(-steps)` calls on a rapid double-tap.
+  const pendingPopTargetRef = useRef<MobilePage | null>(null);
+  // On iOS WebKit we skip browser history completely and drive interactive back
+  // navigation with `useSwipeBack`, avoiding WebKit's native swipe snapshot and
+  // its lock-out delay between consecutive swipes. On Android/other browsers,
+  // panel navigation mirrors into `history.state` so system back walks the panels.
   const navigateMobile = (page: MobilePage) => {
-    const nav = window.navigation;
-    const currentEntry = nav.currentEntry;
-    const current = readMobilePage(currentEntry?.getState());
-    if (page === current) return;
-    if (PANEL_DEPTH[page] < PANEL_DEPTH[current]) {
-      const key = findBackEntryKey(nav.entries(), currentEntry?.index ?? 0, page);
-      if (key) ignoreAbort(nav.traverseTo(key));
+    if (IS_IOS_WEBKIT) {
+      setInstantPanel(false);
+      setMobilePage(page);
       return;
     }
-    ignoreAbort(nav.navigate(window.location.href, { state: { fo: page }, history: 'push' }));
+    const path = readMobilePath(window.history.state);
+    const current = path[path.length - 1];
+    if (page === current) return;
+    if (PANEL_DEPTH[page] < PANEL_DEPTH[current]) {
+      if (pendingPopTargetRef.current === page) return;
+      const steps = stepsBackTo(path, page);
+      if (steps > 0) {
+        pendingPopTargetRef.current = page;
+        window.history.go(-steps);
+      }
+      return;
+    }
+    pendingPopTargetRef.current = null;
+    window.history.pushState(pathTo(path, page), '');
+    setInstantPanel(false);
+    setMobilePage(page);
   };
   // One modal manages both 订阅源 and 合集; `sub` opens it straight into the add
   // form, which is what keeps the toolbar's + a one-click path.
@@ -95,36 +118,20 @@ export default function App() {
   const readerRef = useRef<HTMLDivElement>(null);
   const mobilePanelsRef = useRef<HTMLDivElement>(null);
 
-  // Every mobile panel change (forward, in-app ←, iOS edge-swipe, Android back)
-  // passes through this single `navigate` handler. Normalize the current entry to
-  // root on mount so a reload that lands on a deep entry does not strand the stack.
+  // On non-iOS (Android PWA / WebView), every backward panel change lands here.
+  // Normalize the current entry to root on mount so a reload that lands on a deep
+  // entry does not strand the stack. Skipped on iOS where panels don't use history.
   useEffect(() => {
-    const nav = window.navigation;
-    nav.updateCurrentEntry({ state: { fo: 'feeds' } });
-    const onNavigate = (e: NavigateEvent) => {
-      if (
-        !e.canIntercept ||
-        e.hashChange ||
-        e.downloadRequest !== null ||
-        e.formData !== null ||
-        e.navigationType === 'reload'
-      ) {
-        return;
-      }
-      if (new URL(e.destination.url).pathname !== window.location.pathname) return;
-      const next = readMobilePage(e.destination.getState());
-      e.intercept({
-        focusReset: 'manual',
-        scroll: 'manual',
-        handler() {
-          clearBackGesture(mobilePanelsRef.current);
-          setInstantPanel(e.hasUAVisualTransition);
-          setMobilePage(next);
-        },
-      });
+    if (IS_IOS_WEBKIT) return;
+    window.history.replaceState(pathTo([], 'feeds'), '');
+    const onPop = (e: PopStateEvent) => {
+      pendingPopTargetRef.current = null;
+      clearBackGesture(mobilePanelsRef.current);
+      setInstantPanel(Boolean(e.hasUAVisualTransition));
+      setMobilePage(readMobilePage(e.state));
     };
-    nav.addEventListener('navigate', onNavigate);
-    return () => nav.removeEventListener('navigate', onNavigate);
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
   }, []);
 
   const {
@@ -245,7 +252,7 @@ export default function App() {
       // Arriving from the root, put 列表 under the article so ← returns to the list
       // the user had loaded, as it always has on Android. Without it the stack
       // would be [feeds, article] and ← would skip straight to 订阅源.
-      if (readMobilePage(window.navigation.currentEntry?.getState()) === 'feeds') {
+      if (!IS_IOS_WEBKIT && readMobilePath(window.history.state).at(-1) === 'feeds') {
         navigateMobile('list');
       }
       navigateMobile('article');
@@ -273,13 +280,11 @@ export default function App() {
       // every reload, and it would follow anything the user bookmarks or shares.
       params.delete('article');
       const rest = params.toString();
-      // Keep the current panel state while stripping `?article=`.
-      const nav = window.navigation;
-      ignoreAbort(
-        nav.navigate(window.location.pathname + (rest ? `?${rest}` : ''), {
-          state: nav.currentEntry?.getState() ?? { fo: 'feeds' },
-          history: 'replace',
-        }),
+      // Keep the history state: nulling it would orphan the panel path the entry carries.
+      window.history.replaceState(
+        window.history.state,
+        '',
+        window.location.pathname + (rest ? `?${rest}` : ''),
       );
       void openArticleById(initial);
     }
@@ -483,6 +488,18 @@ export default function App() {
     />
   );
 
+  // Clamp to the deepest panel that has something to draw: `loadArticles` drops
+  // `selectedArticle` (e.g. pull-to-refresh or view switch), which would otherwise
+  // leave an empty transparent reader pane above a dimmed list.
+  const visibleMobilePage = mobilePage === 'article' && !selectedArticle ? 'list' : mobilePage;
+
+  useSwipeBack({
+    containerRef: mobilePanelsRef,
+    enabled: IS_IOS_WEBKIT && isMobile && authed === true,
+    canGoBack: PANEL_DEPTH[visibleMobilePage] > 0 && manage === null && !showSettingsModal,
+    onBack: () => navigateMobile(visibleMobilePage === 'article' ? 'list' : 'feeds'),
+  });
+
   if (authed === null)
     return <div style={{ height: 'var(--app-height, 100dvh)', background: 'var(--bg)' }} />;
   if (authed === false)
@@ -497,14 +514,7 @@ export default function App() {
     );
 
   if (isMobile) {
-    // The store drops `selectedArticle` on every loadArticles (pull-to-refresh, a
-    // view switch), which can outlive a panel that was showing it: 文章 with no
-    // article renders an empty transparent pane on top of the list, which is
-    // still parallax-shifted and dimmed as a parent panel — a broken-looking
-    // frame. Clamp to the deepest panel that has something to draw; the next tap
-    // on an article fills the reader back in.
-    const visiblePage = mobilePage === 'article' && !selectedArticle ? 'list' : mobilePage;
-    const depth = PANEL_DEPTH[visiblePage];
+    const depth = PANEL_DEPTH[visibleMobilePage];
 
     // Every panel stays mounted; translateX drives visibility. A parent panel
     // (rel < 0) parallax-shifts left and dims behind the active panel, adding

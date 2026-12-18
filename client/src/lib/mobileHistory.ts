@@ -1,124 +1,61 @@
 import type { MobilePage } from '../types';
 
-// Minimal DOM declarations for the Navigation API (not yet bundled in TS 5.9's
-// lib.dom.d.ts). Targets Chrome/Edge 118+ and Safari/iOS 26.2+; no iOS < 26.2
-// or legacy History API fallback.
-declare global {
-  interface NavigationHistoryEntry {
-    readonly key: string;
-    readonly id: string;
-    readonly url: string | null;
-    readonly index: number;
-    readonly sameDocument: boolean;
-    getState(): unknown;
-  }
-
-  interface NavigationDestination {
-    readonly url: string;
-    readonly key: string;
-    readonly id: string;
-    readonly index: number;
-    readonly sameDocument: boolean;
-    getState(): unknown;
-  }
-
-  interface NavigationInterceptOptions {
-    handler?: () => void | Promise<void>;
-    focusReset?: 'after-transition' | 'manual';
-    scroll?: 'after-transition' | 'manual';
-  }
-
-  interface NavigateEvent extends Event {
-    readonly navigationType: 'push' | 'replace' | 'reload' | 'traverse';
-    readonly destination: NavigationDestination;
-    readonly canIntercept: boolean;
-    readonly userInitiated: boolean;
-    readonly hashChange: boolean;
-    readonly downloadRequest: string | null;
-    readonly formData: FormData | null;
-    readonly hasUAVisualTransition: boolean;
-    readonly info: unknown;
-    intercept(options?: NavigationInterceptOptions): void;
-  }
-
-  interface NavigationResult {
-    committed: Promise<NavigationHistoryEntry>;
-    finished: Promise<NavigationHistoryEntry>;
-  }
-
-  interface NavigationNavigateOptions {
-    state?: unknown;
-    history?: 'auto' | 'push' | 'replace';
-    info?: unknown;
-  }
-
-  interface Navigation extends EventTarget {
-    readonly currentEntry: NavigationHistoryEntry | null;
-    entries(): NavigationHistoryEntry[];
-    updateCurrentEntry(options: { state: unknown }): void;
-    navigate(url: string, options?: NavigationNavigateOptions): NavigationResult;
-    traverseTo(key: string, options?: { info?: unknown }): NavigationResult;
-    addEventListener(
-      type: 'navigate',
-      listener: (event: NavigateEvent) => void,
-      options?: boolean | AddEventListenerOptions,
-    ): void;
-    addEventListener(
-      type: string,
-      callback: EventListenerOrEventListenerObject | null,
-      options?: boolean | AddEventListenerOptions,
-    ): void;
-    removeEventListener(
-      type: 'navigate',
-      listener: (event: NavigateEvent) => void,
-      options?: boolean | EventListenerOptions,
-    ): void;
-    removeEventListener(
-      type: string,
-      callback: EventListenerOrEventListenerObject | null,
-      options?: boolean | EventListenerOptions,
-    ): void;
-  }
-
-  interface Window {
-    navigation: Navigation;
-  }
-}
-
 // Panel nesting depth (订阅源 → 列表 → 文章). Drives the translateX math in App and
 // tells navigation which way a move goes.
 export const PANEL_DEPTH: Record<MobilePage, number> = { feeds: 0, list: 1, article: 2 };
 
+// On Android (PWA and WebView APK), mobile panel navigation lives in browser
+// history (`pushState` / `history.go`) so system back walks the panels.
+// On iOS WebKit, we deliberately do NOT push history entries: WebKit's native
+// swipe-back displays a static snapshot and locks out consecutive swipes until
+// the snapshot is removed (causing an un-highlighted → highlighted flash and a
+// pause between back swipes). iOS uses plain React state + `useSwipeBack` instead.
+// Each Android history entry carries the full panel path so stale closures and
+// leftover entries from earlier loads still resolve safely.
 export interface MobileHistoryState {
   fo: MobilePage;
+  path: MobilePage[];
 }
 
-// The panel an entry shows. Entries without our state (e.g. a leftover from an
-// earlier load or build) fall back to the root.
+const ROOT: MobilePage[] = ['feeds'];
+
+export function readMobilePath(state: unknown): MobilePage[] {
+  const raw = (state as Partial<MobileHistoryState> | null)?.path;
+  if (!Array.isArray(raw)) return ROOT;
+  const path = raw.filter((p): p is MobilePage => p in PANEL_DEPTH);
+  return path.length > 0 ? path : ROOT;
+}
+
+export function pathTo(path: MobilePage[], target: MobilePage): MobileHistoryState {
+  return { fo: target, path: [...path, target] };
+}
+
+// How many history steps back reach `target` from the end of `path`. Returns 0
+// when `target` is the current panel or deeper.
+export function stepsBackTo(path: MobilePage[], target: MobilePage): number {
+  const current = path[path.length - 1];
+  if (PANEL_DEPTH[target] >= PANEL_DEPTH[current]) return 0;
+  let j = path.length - 1;
+  while (j > 0 && PANEL_DEPTH[path[j]] > PANEL_DEPTH[target]) j--;
+  return path.length - 1 - j;
+}
+
+// The panel an entry shows. Entries without our state fall back to the root.
 export function readMobilePage(state: unknown): MobilePage {
   const fo = (state as Partial<MobileHistoryState> | null)?.fo;
   return fo !== undefined && fo in PANEL_DEPTH ? fo : 'feeds';
 }
 
-// Find the nearest entry before `currentIndex` whose panel depth is at or above
-// `target`, so `navigation.traverseTo(key)` is exact and idempotent (unlike
-// relative `history.go(-n)`).
-export function findBackEntryKey(
-  entries: readonly Pick<NavigationHistoryEntry, 'key' | 'getState'>[],
-  currentIndex: number,
-  target: MobilePage,
-): string | null {
-  for (let i = Math.min(currentIndex - 1, entries.length - 1); i >= 0; i--) {
-    if (PANEL_DEPTH[readMobilePage(entries[i].getState())] <= PANEL_DEPTH[target]) {
-      return entries[i].key;
-    }
-  }
-  return null;
+// Includes iPadOS desktop-mode UA (`MacIntel` with multi-touch).
+export function isIosWebKit(
+  nav: Pick<Navigator, 'userAgent' | 'platform' | 'maxTouchPoints'>,
+): boolean {
+  return (
+    /iPad|iPhone|iPod/.test(nav.userAgent) ||
+    (nav.platform === 'MacIntel' && nav.maxTouchPoints > 1)
+  );
 }
 
-// Suppress expected AbortError rejections when a newer navigation supersedes an
-// in-flight one.
-export function ignoreAbort(result: NavigationResult): void {
-  result.committed.catch(() => {});
-  result.finished.catch(() => {});
-}
+// Evaluated once at module import: `playbackResume.test.tsx` stubs `navigator`
+// with `Object.create(navigator)` during tests, and it never changes at runtime.
+export const IS_IOS_WEBKIT = typeof navigator !== 'undefined' && isIosWebKit(navigator);

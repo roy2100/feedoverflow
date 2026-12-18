@@ -3,7 +3,6 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import App from '../App';
 import { useStore } from '../store';
-import type { MockNavigation } from './setup';
 
 function jsonRes(body: unknown) {
   return { ok: true, status: 200, json: () => Promise.resolve(body) } as unknown as Response;
@@ -64,7 +63,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe('mobile navigation via window.navigation', () => {
+describe('mobile navigation via History API + hasUAVisualTransition', () => {
   it('animates forward and in-app back, but skips transition when hasUAVisualTransition is true', async () => {
     window.history.replaceState(null, '', '/?article=a1');
     render(<App />);
@@ -73,15 +72,17 @@ describe('mobile navigation via window.navigation', () => {
     await waitFor(() => expect(panel(2).style.transform).toBe('translateX(0)'));
     expect(panel(2).style.transition).not.toBe('none');
 
-    // In-app ← triggers traverseTo with hasUAVisualTransition = false: keeps the slide.
+    // In-app ← triggers history.go(-1) with hasUAVisualTransition = false/undefined: keeps the slide.
     fireEvent.click(screen.getByText('文章列表'));
     await waitFor(() => expect(panel(2).style.transform).toBe('translateX(100%)'));
     expect(panel(2).style.transition).not.toBe('none');
 
     // Native edge-swipe / predictive back sets hasUAVisualTransition = true: skips CSS slide.
-    const nav = window.navigation as MockNavigation;
-    const rootKey = nav.entries()[0].key;
-    nav.__simulateUATraverse(rootKey);
+    const swipeEvent = new PopStateEvent('popstate', {
+      state: { fo: 'feeds', path: ['feeds'] },
+    });
+    Object.defineProperty(swipeEvent, 'hasUAVisualTransition', { value: true });
+    window.dispatchEvent(swipeEvent);
     await waitFor(() => expect(panel(1).style.transform).toBe('translateX(100%)'));
     expect(panel(1).style.transition).toBe('none');
   });

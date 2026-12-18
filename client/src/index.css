@@ -277,7 +277,7 @@ input[type='search']::-webkit-search-decoration {
   transition: none !important;
 }
 .mobile-panels[data-back-gesturing='1'] .mobile-panel[data-rel='0'] {
-  transform: translateX(calc(var(--back-progress, 0) * 85%)) !important;
+  transform: translateX(calc(var(--back-progress, 0) * var(--back-travel, 85%))) !important;
 }
 .mobile-panels[data-back-gesturing='1'] .mobile-panel[data-rel='-1'] {
   transform: translateX(calc(-25% + var(--back-progress, 0) * 25%)) !important;

@@ -101,17 +101,21 @@ client/             Vite + React + TypeScript (port 3000)
   src/pages/        mobile single-pane wrappers (FeedsPage, ListPage, ReaderPage)
 ```
 
-The mobile panel (订阅源 → 列表 → 文章) is driven by the Navigation API (`window.navigation`,
-`lib/mobileHistory.ts`, `navigateMobile` in `App.tsx`) — targeting Safari/iOS 26.2+ and
-Chrome/Edge 118+ with no iOS < 26.2 or legacy `History API` fallback. Forward moves call
-`navigation.navigate(href, { state: { fo }, history: 'push' })`, backward moves call
-`navigation.traverseTo(key)` (idempotent, looked up via `navigation.entries()`), and every panel
-change commits inside the single `navigate` event's `event.intercept()` handler (with
-`focusReset: 'manual', scroll: 'manual'`). There is no UA sniffing or pending-pop ref:
-`event.hasUAVisualTransition` directly tells us when the browser already performed a native gesture
-transition (iOS edge-swipe or Chrome predictive back), so only those transitions set
-`instantPanel = true` (`transition: none`). Rationale and the iOS bugs this guards against:
-`docs/plan-mobile-back-navigation.md`.
+The mobile panel (订阅源 → 列表 → 文章) splits by platform (`lib/mobileHistory.ts`,
+`hooks/useSwipeBack.ts`, `navigateMobile` in `App.tsx`):
+- **iOS WebKit (`IS_IOS_WEBKIT`)**: plain React state + custom left-edge JS swipe (`useSwipeBack`),
+  with **no** `pushState` or `popstate` listener. WebKit's native swipe-back snapshot locks out
+  consecutive swipes until the snapshot is removed (causing an un-highlighted → highlighted flash
+  and a pause before a second swipe), and `window.navigation`'s `NavigateEvent.intercept()` on a
+  same-document `traverse` froze that snapshot for ~3s. `useSwipeBack` drives the existing
+  `data-back-gesturing` / `--back-progress` / `--back-travel` CSS variables at 60fps with zero
+  React re-renders and uses `flushSync` on commit so `data-rel` updates in the same frame — giving
+  immediate, interruptible consecutive swipes.
+- **Android (PWA & WebView APK)**: mirrored into browser history (`pushState` / `history.go`) so
+  system back walks the panels; backward moves are guarded against double-taps by
+  `pendingPopTargetRef` and commit only in `popstate`. `PopStateEvent.hasUAVisualTransition`
+  (Chrome 118+) skips the CSS slide whenever the browser already played a native predictive-back
+  transition.
 
 Since iOS 26 an installed web app gets a system Liquid Glass blur over its top ~40pt, drawn above
 the page. It is **accepted as-is** — don't try to fix it again. Both attempts failed on an iOS 27
