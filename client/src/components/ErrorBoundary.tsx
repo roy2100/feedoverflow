@@ -27,7 +27,7 @@ export default class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBo
     return (
       <div
         style={{
-          height: 'var(--app-height, 100dvh)',
+          height: '100%',
           display: 'flex',
           flexDirection: 'column',
           alignItems: 'center',

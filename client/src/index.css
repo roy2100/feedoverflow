@@ -83,21 +83,17 @@ body,
   overflow: hidden;
 }
 
-/* Mobile viewport fix. --app-height is set from window.innerHeight in main.tsx
- * and re-measured on return from external links (the iOS standalone-PWA blank-
- * strip bug); 100dvh is the fallback before/without the JS hook. */
-@supports (height: 100dvh) {
-  html,
-  body,
-  #root {
-    height: 100dvh;
-  }
+#root {
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom)
+    env(safe-area-inset-left);
 }
 
-html,
-body,
-#root {
-  height: var(--app-height, 100dvh);
+/* Let the app shrink to fit below the optional, non-shrinking demo banner. */
+#root > * {
+  min-height: 0;
 }
 
 /* Prevent pull-to-refresh and momentum scroll issues on iOS */

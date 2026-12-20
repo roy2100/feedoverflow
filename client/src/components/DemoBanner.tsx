@@ -1,9 +1,7 @@
 // Build-time demo marker. Rendered only when the client is built with
 // VITE_DEMO_MODE=1 (the public demo instance); a no-op in the production build,
 // so this file is dormant on `main`. It's a normal-flow strip that stacks above
-// <App/> inside #root (main.tsx keeps the page body at full viewport height and
-// gives the app the remaining --app-height), so it reserves space rather than
-// overlapping the app chrome.
+// <App/> inside #root.
 export const DEMO_MODE = Boolean(import.meta.env.VITE_DEMO_MODE);
 export const DEMO_BANNER_HEIGHT = 32;
 

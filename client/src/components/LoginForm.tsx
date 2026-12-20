@@ -40,7 +40,7 @@ export default function LoginForm({ onLogin }: LoginFormProps) {
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
-        height: '100dvh',
+        height: '100%',
         background: 'var(--bg)',
       }}
     >

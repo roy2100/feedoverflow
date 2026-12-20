@@ -500,8 +500,7 @@ export default function App() {
     onBack: () => navigateMobile(visibleMobilePage === 'article' ? 'list' : 'feeds'),
   });
 
-  if (authed === null)
-    return <div style={{ height: 'var(--app-height, 100dvh)', background: 'var(--bg)' }} />;
+  if (authed === null) return <div style={{ height: '100%', background: 'var(--bg)' }} />;
   if (authed === false)
     return (
       <LoginForm
@@ -561,7 +560,7 @@ export default function App() {
           style={{
             display: 'flex',
             flexDirection: 'column',
-            height: 'var(--app-height, 100dvh)',
+            height: '100%',
             overflow: 'hidden',
             background: 'var(--bg)',
           }}
@@ -603,7 +602,7 @@ export default function App() {
       <div
         style={{
           display: 'flex',
-          height: 'var(--app-height, 100vh)',
+          height: '100%',
           overflow: 'hidden',
           background: 'var(--bg)',
         }}
