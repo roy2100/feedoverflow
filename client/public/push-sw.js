@@ -1,9 +1,4 @@
-// Web Push handlers, pulled into the generated service worker via
-// workbox.importScripts in vite.config.js. It lives here rather than in a
-// hand-written sw.ts so the existing generateSW/precaching setup stays untouched
-// — switching the plugin to injectManifest would mean owning the precache
-// manifest wiring for the sake of these two listeners.
-//
+// Loaded by src/sw.ts via importScripts.
 // The payload shape is produced by server-go/internal/push (payload struct):
 //   { title, body, url, tag }
 // Keep the two in sync. `url` for a per-article notification is an in-app deep

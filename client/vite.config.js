@@ -1,5 +1,9 @@
+import { createHash } from 'node:crypto';
+import { globSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
 import react from '@vitejs/plugin-react';
-import { VitePWA } from 'vite-plugin-pwa';
+import { build } from 'vite';
 import { defineConfig } from 'vitest/config';
 
 const now = new Date();
@@ -12,115 +16,44 @@ export default defineConfig({
   },
   plugins: [
     react(),
-    VitePWA({
-      registerType: 'autoUpdate',
-      includeAssets: ['favicon.png', 'apple-touch-icon.png'],
-      manifest: {
-        name: 'FeedOverflow',
-        short_name: 'FeedOverflow',
-        description: '个人 RSS 阅读器',
-        theme_color: '#F5F2EE',
-        background_color: '#F5F2EE',
-        display: 'standalone',
-        scope: '/',
-        start_url: '/',
-        orientation: 'any',
-        icons: [
-          {
-            src: 'pwa-192x192.png',
-            sizes: '192x192',
-            type: 'image/png',
+    {
+      name: 'build-service-worker',
+      apply: 'build',
+      async writeBundle({ dir }) {
+        if (!dir) throw new Error('Expected a Vite output directory');
+        // Include public files and the final HTML with its hashed asset links.
+        const precache = globSync('**/*.{js,css,html,ico,png,svg,woff2,webmanifest}', { cwd: dir })
+          .filter((url) => url !== 'sw.js')
+          .sort()
+          .map((url) => ({
+            url,
+            revision: url.startsWith('assets/')
+              ? null
+              : createHash('sha256')
+                  .update(readFileSync(join(dir, url)))
+                  .digest('hex'),
+          }));
+
+        await build({
+          configFile: false,
+          publicDir: false,
+          define: {
+            'self.__WB_MANIFEST': JSON.stringify(precache),
+            'process.env.NODE_ENV': '"production"',
           },
-          {
-            src: 'pwa-512x512.png',
-            sizes: '512x512',
-            type: 'image/png',
+          build: {
+            outDir: dir,
+            emptyOutDir: false,
+            lib: {
+              name: 'FeedOverflowWorker',
+              entry: 'src/sw.ts',
+              formats: ['iife'],
+              fileName: () => 'sw.js',
+            },
           },
-          {
-            src: 'pwa-maskable-512x512.png',
-            sizes: '512x512',
-            type: 'image/png',
-            purpose: 'maskable',
-          },
-        ],
+        });
       },
-      workbox: {
-        // 缓存应用 shell（JS/CSS/HTML）
-        globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
-        // Web Push 的 push/notificationclick 监听器（public/push-sw.js）。用
-        // importScripts 挂进生成的 SW，避免为两个监听器改用 injectManifest 而要自己
-        // 维护预缓存清单。
-        importScripts: ['push-sw.js'],
-        runtimeCaching: [
-          {
-            // Article feeds: show cached content immediately, refresh in background.
-            // Workbox matches against the full URL, so these patterns must NOT be
-            // anchored with ^ — a same-origin request is https://host/api/today.
-            urlPattern: /\/api\/(today|all-articles|starred)$/,
-            handler: 'StaleWhileRevalidate',
-            options: {
-              cacheName: 'api-articles',
-              expiration: {
-                maxEntries: 5,
-                maxAgeSeconds: 60 * 5,
-              },
-              cacheableResponse: {
-                statuses: [200],
-              },
-            },
-          },
-          {
-            // Auth endpoints: never cached, never served from cache. A stale
-            // auth-check would keep showing the app as logged in after a logout.
-            // Must be registered before the catch-all /api/ rule below — Workbox
-            // takes the first matching route.
-            urlPattern: /\/api\/(login|logout|auth-check)$/,
-            handler: 'NetworkOnly',
-          },
-          {
-            // Other API requests: network first, fall back to cache
-            urlPattern: /\/api\//,
-            handler: 'NetworkFirst',
-            options: {
-              cacheName: 'api-cache',
-              networkTimeoutSeconds: 10,
-              cacheableResponse: {
-                statuses: [0, 200],
-              },
-            },
-          },
-          {
-            // Google Fonts stylesheet: revalidate in the background so the @font-face
-            // rules can never drift out of sync with what is actually in the font cache.
-            urlPattern: /^https:\/\/fonts\.googleapis\.com\//i,
-            handler: 'StaleWhileRevalidate',
-            options: {
-              cacheName: 'google-fonts-stylesheets',
-              cacheableResponse: {
-                statuses: [0, 200],
-              },
-            },
-          },
-          {
-            // Google Fonts files. Google slices Noto Serif SC into ~100 unicode-range
-            // subsets per weight, so the entry cap has to be in the hundreds — at a
-            // handful, LRU eviction thrashes and CJK text refetches on every article.
-            urlPattern: /^https:\/\/fonts\.gstatic\.com\//i,
-            handler: 'CacheFirst',
-            options: {
-              cacheName: 'google-fonts-webfonts',
-              expiration: {
-                maxEntries: 400,
-                maxAgeSeconds: 60 * 60 * 24 * 365, // 1 year
-              },
-              cacheableResponse: {
-                statuses: [0, 200],
-              },
-            },
-          },
-        ],
-      },
-    }),
+    },
   ],
   server: {
     port: 3000,

@@ -228,7 +228,7 @@ articles and stars.
 
 ## Tech stack
 
-- **Frontend:** React 19, TypeScript, Vite, Zustand, react-router, vite-plugin-pwa
+- **Frontend:** React 18, TypeScript, Vite, Zustand, Workbox
 - **Backend:** Go 1.26, chi, mattn/go-sqlite3, go-readability, gofeed, lumberjack
 - **AI:** Model Context Protocol (Streamable HTTP), via `modelcontextprotocol/go-sdk`;
   title translation over any OpenAI-compatible `/chat/completions` endpoint

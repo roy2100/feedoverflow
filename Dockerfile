@@ -8,7 +8,7 @@
 FROM node:22-bookworm-slim AS client
 WORKDIR /client
 COPY client/package.json client/package-lock.json ./
-RUN npm ci --legacy-peer-deps
+RUN npm ci
 COPY client/ ./
 # VITE_DEMO_MODE=1 bakes in the public-demo banner (DemoBanner.tsx). Empty by
 # default → production/open-source image is unaffected.

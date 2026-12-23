@@ -20,7 +20,7 @@ DEV_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 [ -d "$DEPLOY_ROOT" ] || { echo "error: $DEPLOY_ROOT missing"; exit 1; }
 
 echo "==> build client"
-npm install --prefix "$DEV_ROOT/client" --legacy-peer-deps
+npm install --prefix "$DEV_ROOT/client"
 npm run --prefix "$DEV_ROOT/client" build
 rsync -a --delete "$DEV_ROOT/client/dist/" "$DEPLOY_ROOT/client/dist/"
 

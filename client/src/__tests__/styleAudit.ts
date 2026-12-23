@@ -1,5 +1,6 @@
 import postcss from 'postcss';
-import ts from 'typescript';
+// The in-memory audit uses the synchronous Compiler API removed from TypeScript 7.
+import ts from 'typescript-api';
 
 export interface StyleAudit {
   violations: string[];

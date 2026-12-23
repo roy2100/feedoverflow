@@ -216,7 +216,7 @@ docker compose --profile rsshub up -d
 
 ## 技术栈
 
-- **前端：** React 19, TypeScript, Vite, Zustand, react-router, vite-plugin-pwa
+- **前端：** React 18, TypeScript, Vite, Zustand, Workbox
 - **后端：** Go 1.26, chi, mattn/go-sqlite3, go-readability, gofeed, lumberjack
 - **AI：** Model Context Protocol（Streamable HTTP），基于 `modelcontextprotocol/go-sdk`；
   标题翻译走任意 OpenAI 兼容的 `/chat/completions` 接口
