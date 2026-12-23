@@ -128,7 +128,7 @@ function CollectionRow({ collection, feeds, isMobile, onEdit, onDelete }: Collec
       <Folder
         size={14}
         strokeWidth={1.75}
-        style={{ color: 'var(--accent)', flexShrink: 0, marginTop: 2 }}
+        style={{ color: 'var(--icon-collection)', flexShrink: 0, marginTop: 2 }}
       />
       <div style={{ flex: 1, minWidth: 0 }}>
         <div style={{ fontSize: 'var(--text-md)', color: 'var(--text-primary)' }}>

@@ -350,7 +350,7 @@ function ArticleItem({
   };
   const timeStyle: React.CSSProperties = {
     fontSize: 'var(--text-xs)',
-    color: selected ? 'var(--accent)' : 'var(--text-tertiary)',
+    color: 'var(--text-tertiary)',
     fontVariantNumeric: 'tabular-nums',
     flexShrink: 0,
   };
@@ -414,7 +414,7 @@ function ArticleItem({
                       fontWeight: 'var(--weight-semibold)',
                       letterSpacing: '0.04em',
                       textTransform: 'uppercase',
-                      color: 'var(--accent)',
+                      color: 'var(--accent-light)',
                       overflow: 'hidden',
                       textOverflow: 'ellipsis',
                       whiteSpace: 'nowrap',
@@ -445,8 +445,8 @@ function ArticleItem({
                 gap: 4,
                 fontSize: 'var(--text-xs)',
                 fontWeight: 'var(--weight-medium)',
-                color: 'var(--accent)',
-                background: selected ? 'var(--bg-reader)' : 'var(--bg-selected)',
+                color: episodePlaying || episodeBuffering ? 'var(--accent)' : 'var(--accent-light)',
+                background: 'none',
                 border: 'none',
                 borderRadius: 'var(--radius-xs)',
                 cursor: 'pointer',

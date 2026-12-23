@@ -387,7 +387,7 @@ export default function SettingsModal({ onClose }: SettingsModalProps) {
                   style={{
                     flex: 1,
                     padding: '8px 12px',
-                    background: 'var(--bg-panel)',
+                    background: 'var(--bg-selected)',
                     border: '1px solid var(--border)',
                     borderRadius: 'var(--radius-md)',
                     fontSize: 'var(--text-md)',

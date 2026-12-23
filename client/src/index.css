@@ -7,22 +7,23 @@
 }
 
 :root {
-  --bg: #fbf8fc;
-  --bg-panel: #f6f2f7;
-  --bg-surface-subtle: #f6f2f7;
-  --bg-hover: #f0edf1;
-  --bg-selected: rgba(217, 225, 224, 0.7);
-  --bg-reader: #ffffff;
-  --border: rgba(191, 200, 199, 0.6);
-  --border-light: rgba(191, 200, 199, 0.4);
-  --text-primary: #1b1b1e;
-  --text-secondary: #3f4947;
-  --text-tertiary: #6f7978;
-  --accent: #004642;
-  --accent-light: #1b5e5a;
-  --red: #ba1a1a;
-  --selection-bg: #afeee9;
-  --selection-text: #00201e;
+  --bg: #f5f2ee;
+  --bg-panel: #eeeae4;
+  --bg-hover: #e4dfd8;
+  --bg-selected: #d9d3cb;
+  --bg-reader: #fafaf8;
+  --border: #c8c3bc;
+  --border-light: #d6d1ca;
+  --text-primary: #1c1917;
+  --text-secondary: #44403c;
+  --text-tertiary: #78716c;
+  --accent: #2b5c5c;
+  --accent-light: #3a7a7a;
+  --red: #c0392b;
+  --bg-surface-subtle: var(--bg-panel);
+  --icon-today: #f5a623;
+  --icon-podcast: #8e5bd9;
+  --icon-collection: #3b9e6e;
   --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.05);
   /* The only sizes the UI uses; docs/plan-style-scale.md. */
   --text-xs: 11px;
@@ -40,7 +41,7 @@
   --weight-medium: 500;
   --weight-semibold: 600;
   --weight-bold: 700;
-  --star: #e5a910;
+  --star: #f5c518;
   --font-ui: 'DM Sans', -apple-system, sans-serif;
   /* Letters render with Noto Serif SC (exactly as before). The curly quotes,
      which Noto Serif SC draws full-width (a gap in English), come instead from
@@ -107,11 +108,6 @@ body {
   background: var(--bg);
   color: var(--text-primary);
   -webkit-font-smoothing: antialiased;
-}
-
-::selection {
-  background: var(--selection-bg);
-  color: var(--selection-text);
 }
 
 /* Disable text selection across the UI chrome (sidebar, list, headers);

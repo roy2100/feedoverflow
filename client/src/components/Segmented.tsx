@@ -18,7 +18,7 @@ export default function Segmented<T extends string | number>({
         gap: 2,
         padding: 2,
         borderRadius: 'var(--radius-md)',
-        background: 'var(--bg-panel)',
+        background: 'var(--bg-selected)',
         border: '1px solid var(--border)',
       }}
     >
@@ -38,8 +38,8 @@ export default function Segmented<T extends string | number>({
               border: 'none',
               cursor: 'pointer',
               transition: 'color 0.15s, background 0.15s, box-shadow 0.15s',
-              background: active ? 'var(--bg-reader)' : 'transparent',
-              color: active ? 'var(--text-primary)' : 'var(--text-tertiary)',
+              background: active ? 'var(--bg)' : 'transparent',
+              color: active ? 'var(--accent)' : 'var(--text-tertiary)',
               boxShadow: active ? '0 1px 2px rgba(0,0,0,0.08)' : 'none',
             }}
           >

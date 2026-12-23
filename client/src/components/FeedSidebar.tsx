@@ -183,7 +183,7 @@ export default function FeedSidebar({
               fontSize: 'var(--text-xl)',
               fontWeight: 'var(--weight-semibold)',
               letterSpacing: '-0.01em',
-              color: 'var(--text-primary)',
+              color: isMobile ? 'var(--text-primary)' : 'var(--text-tertiary)',
             }}
           >
             订阅
@@ -242,7 +242,7 @@ export default function FeedSidebar({
                 : `6px ${20 + (scopeToggle ? 20 : 0) + (query ? 20 : 0)}px 6px 30px`,
               fontSize: isMobile ? 'var(--text-xl)' : 'var(--text-md)',
               color: 'var(--text-primary)',
-              background: 'var(--bg-reader)',
+              background: 'var(--bg)',
               border: '1px solid var(--border)',
               borderRadius: 'var(--radius-md)',
               boxShadow: 'var(--shadow-xs)',
@@ -312,6 +312,7 @@ export default function FeedSidebar({
           isMobile={isMobile}
           label="今日"
           icon={<Calendar size={isMobile ? 17 : 15} strokeWidth={1.75} />}
+          iconColor="var(--icon-today)"
           selected={hlType === 'today'}
           onClick={() => onSelectView({ type: 'today' })}
         />
@@ -319,6 +320,7 @@ export default function FeedSidebar({
           isMobile={isMobile}
           label="全部"
           icon={<FileText size={isMobile ? 17 : 15} strokeWidth={1.75} />}
+          iconColor="var(--text-secondary)"
           selected={hlType === 'all'}
           onClick={() => onSelectView({ type: 'all' })}
         />
@@ -326,6 +328,7 @@ export default function FeedSidebar({
           isMobile={isMobile}
           label="收藏"
           icon={<Star size={isMobile ? 17 : 15} strokeWidth={1.75} />}
+          iconColor="var(--star)"
           selected={hlType === 'starred'}
           onClick={() => onSelectView({ type: 'starred' })}
         />
@@ -333,6 +336,7 @@ export default function FeedSidebar({
           isMobile={isMobile}
           label="播客"
           icon={<Podcast size={isMobile ? 17 : 15} strokeWidth={1.75} />}
+          iconColor="var(--icon-podcast)"
           selected={hlType === 'podcast'}
           onClick={() => onSelectView({ type: 'podcast' })}
         />
@@ -340,6 +344,7 @@ export default function FeedSidebar({
           isMobile={isMobile}
           label="最近阅读"
           icon={<History size={isMobile ? 17 : 15} strokeWidth={1.75} />}
+          iconColor="var(--text-secondary)"
           selected={hlType === 'history'}
           onClick={() => onSelectView({ type: 'history' })}
         />
@@ -356,11 +361,7 @@ export default function FeedSidebar({
             isMobile={isMobile}
             label={collection.name}
             icon={<Folder size={isMobile ? 17 : 15} strokeWidth={1.75} />}
-            iconColor={
-              hlType === 'collection' && hlCollectionId === collection.id
-                ? 'var(--accent)'
-                : 'var(--text-tertiary)'
-            }
+            iconColor="var(--icon-collection)"
             selected={hlType === 'collection' && hlCollectionId === collection.id}
             onClick={() => onSelectView({ type: 'collection', collection })}
           />
@@ -552,7 +553,11 @@ function NavItem({
         gap: isMobile ? 12 : 10,
         ...(isMobile ? {} : { borderRadius: 'var(--radius-md)' }),
         background: hl ? 'var(--bg-selected)' : 'transparent',
-        color: hl ? 'var(--accent)' : muted ? 'var(--text-tertiary)' : 'var(--text-secondary)',
+        color: hl
+          ? 'var(--text-primary)'
+          : muted
+            ? 'var(--text-tertiary)'
+            : 'var(--text-secondary)',
         opacity: muted && !hl ? 0.8 : 1,
         fontSize: isMobile ? 'var(--text-xl)' : 'var(--text-md)',
         fontWeight: hl ? 'var(--weight-medium)' : 'var(--weight-regular)',

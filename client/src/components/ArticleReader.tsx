@@ -186,8 +186,8 @@ function ActionMenu({ items, iconSize }: { items: ActionItem[]; iconSize: number
             right: 0,
             minWidth: 156,
             padding: 6,
-            background: 'var(--bg-reader)',
-            border: '1px solid var(--border)',
+            background: 'var(--bg-panel)',
+            border: '1px solid var(--border-light)',
             borderRadius: 'var(--radius-lg)',
             boxShadow: '0 12px 32px rgba(0,0,0,0.14), 0 2px 8px rgba(0,0,0,0.06)',
             zIndex: 30,
@@ -212,7 +212,7 @@ function ActionMenu({ items, iconSize }: { items: ActionItem[]; iconSize: number
                 background: 'none',
                 border: 'none',
                 borderRadius: 'var(--radius-sm)',
-                color: 'var(--text-secondary)',
+                color: 'var(--text-tertiary)',
                 opacity: item.disabled ? 0.4 : 1,
                 cursor: item.disabled ? 'default' : 'pointer',
                 transition: 'background 0.12s',
@@ -841,8 +841,8 @@ export default function ArticleReader({
                   title="从原始网页提取全文"
                   style={{
                     ...textActionStyle,
-                    background: 'var(--bg-selected)',
-                    color: 'var(--accent)',
+                    background: 'none',
+                    color: 'var(--text-tertiary)',
                     fontWeight: 'var(--weight-medium)',
                     padding: '4px 10px',
                     borderRadius: 'var(--radius-md)',
@@ -882,7 +882,7 @@ export default function ArticleReader({
                   title="恢复 RSS 原文"
                   style={{
                     ...textActionStyle,
-                    background: 'var(--bg-selected)',
+                    background: 'none',
                     color: 'var(--accent)',
                     fontWeight: 'var(--weight-medium)',
                     padding: '4px 10px',
@@ -901,7 +901,7 @@ export default function ArticleReader({
                   rel="noopener noreferrer"
                   style={{
                     ...textActionStyle,
-                    color: 'var(--text-secondary)',
+                    color: 'var(--accent)',
                     padding: '4px 10px',
                     borderRadius: 'var(--radius-md)',
                   }}
@@ -998,17 +998,21 @@ export default function ArticleReader({
               padding: '14px 16px',
               background: 'var(--bg-surface-subtle)',
               borderRadius: 'var(--radius-lg)',
-              border: '1px solid var(--border)',
+              border: '1px solid var(--border-light)',
               display: 'flex',
               alignItems: 'center',
               gap: 10,
             }}
           >
-            <Mic size={14} strokeWidth={2} style={{ color: 'var(--accent)', flexShrink: 0 }} />
+            <Mic
+              size={14}
+              strokeWidth={2}
+              style={{ color: 'var(--accent-light)', flexShrink: 0 }}
+            />
             <span
               style={{
                 fontSize: 'var(--text-sm)',
-                color: 'var(--text-secondary)',
+                color: 'var(--text-tertiary)',
                 fontWeight: 'var(--weight-medium)',
               }}
             >
@@ -1027,7 +1031,7 @@ export default function ArticleReader({
                 padding: '6px 12px',
                 borderRadius: 'var(--radius-md)',
                 border: '1px solid var(--accent)',
-                background: 'var(--bg-reader)',
+                background: 'none',
                 cursor: 'pointer',
                 transition: 'background 0.12s',
                 flexShrink: 0,
@@ -1405,15 +1409,19 @@ function AISummaryBlock({
         padding: '16px 20px',
         background: 'var(--bg-surface-subtle)',
         borderRadius: 'var(--radius-lg)',
-        border: '1px solid var(--border)',
+        border: '1px solid var(--border-light)',
       }}
     >
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 }}>
-        <Sparkles size={14} strokeWidth={2} style={{ color: 'var(--accent)', flexShrink: 0 }} />
+        <Sparkles
+          size={14}
+          strokeWidth={2}
+          style={{ color: 'var(--accent-light)', flexShrink: 0 }}
+        />
         <span
           style={{
             fontSize: 'var(--text-md)',
-            color: 'var(--accent)',
+            color: 'var(--text-tertiary)',
             fontWeight: 'var(--weight-semibold)',
           }}
         >
@@ -1440,13 +1448,11 @@ function AISummaryBlock({
       {state.status === 'loading' && !state.text ? (
         <AISpinner label="生成中…" />
       ) : (
-        <div
-          style={{ fontSize: 'var(--text-lg)', lineHeight: 1.75, color: 'var(--text-secondary)' }}
-        >
+        <div style={{ fontSize: 'var(--text-lg)', lineHeight: 1.75, color: 'var(--text-primary)' }}>
           {lines.map((line, i) =>
             /^[-•·]\s*/.test(line) ? (
               <div key={i} style={{ display: 'flex', gap: 10, margin: '6px 0' }}>
-                <span style={{ color: 'var(--accent)', flexShrink: 0 }}>•</span>
+                <span style={{ color: 'var(--text-tertiary)', flexShrink: 0 }}>•</span>
                 <span>{line.replace(/^[-•·]\s*/, '')}</span>
               </div>
             ) : (
@@ -1620,7 +1626,7 @@ if (typeof document !== 'undefined') {
         font-variant-numeric: tabular-nums;
         color: var(--accent);
         background: var(--bg-surface-subtle);
-        border: 1px solid var(--border);
+        border: 1px solid var(--border-light);
         border-radius: var(--radius-sm);
         padding: 0 0.35em;
         margin: 0;
