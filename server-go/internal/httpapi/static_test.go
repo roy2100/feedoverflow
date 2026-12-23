@@ -23,6 +23,22 @@ func makeDist(t *testing.T) string {
 	return dir
 }
 
+func TestWebManifestContentType(t *testing.T) {
+	dir := makeDist(t)
+	const manifest = `{"name":"Test"}`
+	if err := os.WriteFile(filepath.Join(dir, "manifest.webmanifest"), []byte(manifest), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s := &Server{DB: testDB(t), DistDir: dir}
+	rec := do(s.NewPublicRouter(), "GET", "/manifest.webmanifest", "", nil)
+	if rec.Code != 200 || rec.Body.String() != manifest {
+		t.Fatalf("GET /manifest.webmanifest: %d %q", rec.Code, rec.Body.String())
+	}
+	if got := rec.Header().Get("Content-Type"); got != "application/manifest+json" {
+		t.Errorf("Content-Type = %q, want application/manifest+json", got)
+	}
+}
+
 func TestSPAServesIndexAndAssets(t *testing.T) {
 	s := &Server{DB: testDB(t), DistDir: makeDist(t)}
 	h := s.NewPublicRouter() // auth disabled (no creds)

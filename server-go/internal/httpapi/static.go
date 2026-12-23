@@ -27,6 +27,9 @@ func (s *Server) spaFallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if info, err := os.Stat(full); err == nil && !info.IsDir() {
+		if filepath.Ext(info.Name()) == ".webmanifest" {
+			w.Header().Set("Content-Type", "application/manifest+json")
+		}
 		http.ServeFile(w, r, full)
 		return
 	}
