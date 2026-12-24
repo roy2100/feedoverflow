@@ -186,7 +186,7 @@ function ActionMenu({ items, iconSize }: { items: ActionItem[]; iconSize: number
             right: 0,
             minWidth: 156,
             padding: 6,
-            background: 'var(--bg-panel)',
+            background: 'var(--bg-reader)',
             border: '1px solid var(--border-light)',
             borderRadius: 'var(--radius-lg)',
             boxShadow: '0 12px 32px rgba(0,0,0,0.14), 0 2px 8px rgba(0,0,0,0.06)',
