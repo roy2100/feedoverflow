@@ -12,6 +12,8 @@ import (
 	"os"
 	"strconv"
 
+	"github.com/roy2100/autoproxy"
+
 	"rss-reader/server-go/internal/cache"
 	"rss-reader/server-go/internal/config"
 	"rss-reader/server-go/internal/crash"
@@ -37,6 +39,13 @@ func main() {
 		appLogger = slog.New(slog.NewJSONHandler(os.Stderr, nil))
 	}
 	slog.SetDefault(appLogger)
+
+	if proxyTransport, err := autoproxy.NewTransport(autoproxy.WithLogger(appLogger.With("mod", "autoproxy"))); err != nil {
+		appLogger.Warn("init autoproxy transport failed, using default transport", "err", err)
+	} else {
+		http.DefaultTransport = proxyTransport
+		defer proxyTransport.Close()
+	}
 
 	// Route a panic in the main goroutine through the structured logger before the
 	// process exits (launchd KeepAlive restarts it) — the Go analogue of index.ts's
