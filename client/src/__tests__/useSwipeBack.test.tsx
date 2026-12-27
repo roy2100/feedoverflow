@@ -1,24 +1,27 @@
-import { render, fireEvent } from '@testing-library/react';
-import { useRef } from 'react';
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { signal, type ChildValue, type Context, type MaybeReactive } from 'underreact';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { useSwipeBack } from '../hooks/useSwipeBack';
+import { fireEvent, render } from './testUtils';
 
-function Harness({
-  enabled = true,
-  canGoBack = true,
-  onBack = vi.fn(),
-  children,
-}: {
-  enabled?: boolean;
-  canGoBack?: boolean;
-  onBack?: () => void;
-  children?: React.ReactNode;
-}) {
-  const ref = useRef<HTMLDivElement>(null);
-  useSwipeBack({ containerRef: ref, enabled, canGoBack, onBack });
+function Harness(
+  {
+    enabled = true,
+    canGoBack = true,
+    onBack = vi.fn(),
+    children,
+  }: {
+    enabled?: MaybeReactive<boolean>;
+    canGoBack?: MaybeReactive<boolean>;
+    onBack?: () => void;
+    children?: ChildValue;
+  },
+  ctx: Context,
+) {
+  let el: HTMLDivElement | null = null;
+  useSwipeBack(ctx, { getContainer: () => el, enabled, canGoBack, onBack });
   return (
-    <div ref={ref} data-testid="panels">
+    <div ref={(node) => (el = node as HTMLDivElement | null)} data-testid="panels">
       {children}
     </div>
   );
@@ -104,14 +107,12 @@ describe('useSwipeBack', () => {
     const el = getByTestId('panels');
     setWidth(el, 400);
 
-    // Outside edge zone (x > 40)
     fireEvent.touchStart(el, { touches: touch(80, 100) });
     fireEvent.touchMove(el, { touches: touch(300, 100) });
     fireEvent.touchEnd(el);
     expect(el.dataset.backGesturing).toBeUndefined();
     expect(onBack).not.toHaveBeenCalled();
 
-    // Vertical scroll inside edge zone
     fireEvent.touchStart(el, { touches: touch(10, 100) });
     fireEvent.touchMove(el, { touches: touch(12, 130) });
     fireEvent.touchMove(el, { touches: touch(200, 130) });
@@ -122,8 +123,9 @@ describe('useSwipeBack', () => {
 
   it('ignores gestures when canGoBack is false or inside a horizontally scrolled element', () => {
     const onBack = vi.fn();
-    const { getByTestId, rerender } = render(
-      <Harness canGoBack={false} onBack={onBack}>
+    const canGoBack = signal(false);
+    const { getByTestId } = render(
+      <Harness canGoBack={canGoBack} onBack={onBack}>
         <div data-testid="scroller" style={{ overflowX: 'auto' }} />
       </Harness>,
     );
@@ -135,11 +137,7 @@ describe('useSwipeBack', () => {
     fireEvent.touchEnd(el);
     expect(onBack).not.toHaveBeenCalled();
 
-    rerender(
-      <Harness canGoBack onBack={onBack}>
-        <div data-testid="scroller" style={{ overflowX: 'auto' }} />
-      </Harness>,
-    );
+    canGoBack.set(true);
     const scroller = getByTestId('scroller');
     Object.defineProperty(scroller, 'scrollWidth', { configurable: true, value: 600 });
     Object.defineProperty(scroller, 'clientWidth', { configurable: true, value: 300 });

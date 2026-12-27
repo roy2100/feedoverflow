@@ -1,4 +1,4 @@
-import ReactDOM from 'react-dom/client';
+import { mount } from 'underreact';
 
 import App from './App';
 import DemoBanner from './components/DemoBanner';
@@ -15,7 +15,8 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator) {
   });
 }
 
-ReactDOM.createRoot(document.getElementById('root')!).render(
+mount(
+  document.getElementById('root')!,
   <>
     <DemoBanner />
     <ErrorBoundary>

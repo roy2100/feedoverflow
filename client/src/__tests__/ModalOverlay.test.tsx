@@ -1,4 +1,4 @@
-import { render, screen, fireEvent } from '@testing-library/react';
+import { fireEvent, render, screen } from './testUtils';
 import { vi, describe, it, expect, beforeEach } from 'vitest';
 
 import ModalOverlay from '../components/ModalOverlay';

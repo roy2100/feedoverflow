@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from './testUtils';
 import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest';
 
 import AddFeedPanel from '../components/AddFeedPanel';
@@ -42,7 +42,7 @@ describe('AddFeedPanel — manual tab', () => {
 
   it('submits the trimmed URL and leaves on success', async () => {
     renderModal();
-    fireEvent.change(screen.getByPlaceholderText(/feed\.xml/), {
+    fireEvent.input(screen.getByPlaceholderText(/feed\.xml/), {
       target: { value: '  https://example.com/rss  ' },
     });
     fireEvent.click(screen.getByRole('button', { name: '添加' }));
@@ -54,7 +54,7 @@ describe('AddFeedPanel — manual tab', () => {
   it('shows the error and stays put when adding fails', async () => {
     onAdd.mockRejectedValue(new Error('feed not reachable'));
     renderModal();
-    fireEvent.change(screen.getByPlaceholderText(/feed\.xml/), {
+    fireEvent.input(screen.getByPlaceholderText(/feed\.xml/), {
       target: { value: 'https://bad.example/rss' },
     });
     fireEvent.click(screen.getByRole('button', { name: '添加' }));

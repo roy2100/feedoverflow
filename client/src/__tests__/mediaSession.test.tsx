@@ -1,4 +1,4 @@
-import { act, render, screen } from '@testing-library/react';
+import { act, render, screen } from './testUtils';
 import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest';
 
 import PodcastPlayer from '../components/PodcastPlayer';

@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, act, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from './testUtils';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import App from '../App';

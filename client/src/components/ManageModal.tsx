@@ -1,20 +1,12 @@
-import { X, ArrowLeft } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { ArrowLeft, X } from 'lucide';
+import { computed, read, signal, type Context, type MaybeReactive } from 'underreact';
+import { Icon } from 'underreact/x/icon';
 
 import type { Collection, CollectionRule, Feed, FeedPatch } from '../types';
 import AddFeedPanel from './AddFeedPanel';
-import { CollectionList, CollectionEditor } from './CollectionsPanel';
+import { CollectionEditor, CollectionList } from './CollectionsPanel';
 import FeedsPanel from './FeedsPanel';
 import ModalOverlay from './ModalOverlay';
-
-// One modal for everything the sidebar lists: 订阅源 and 合集. They are two
-// *things*, which is the only axis this tab bar carries — the add sub-view's own
-// 手动/OPML strip is two *methods*, so it lives inside the sub-view and never
-// beside these. Rationale: docs/plan-merge-manage-modals.md.
-//
-// 设置 deliberately stays out: it is configuration, not content, and it is opened
-// once a month rather than weekly. It keeps the sidebar footer — and with it the
-// gear icon, which now means exactly one thing in this app.
 
 export type ManageTab = 'feeds' | 'collections';
 
@@ -22,13 +14,13 @@ export type ManageTab = 'feeds' | 'collections';
 type Sub = { kind: 'add-feed'; initialUrl?: string } | { kind: 'collection'; id: string };
 
 interface ManageModalProps {
-  feeds: Feed[];
-  collections: Collection[];
+  feeds: MaybeReactive<Feed[]>;
+  collections: MaybeReactive<Collection[]>;
   initialTab?: ManageTab;
   /** Entry straight into a sub-view — the toolbar's + opens the add form directly. */
   initialSub?: 'add-feed';
   /** Pre-filled feed URL (e.g. from Android ACTION_SEND share intent). */
-  initialUrl?: string;
+  initialUrl?: MaybeReactive<string | undefined>;
   onClose: () => void;
   onAddFeed: (input: { url: string }) => Promise<void>;
   onImportFeeds: (newFeeds: Feed[]) => void;
@@ -42,64 +34,67 @@ interface ManageModalProps {
   onDeleteCollection: (id: string) => Promise<void>;
 }
 
-export default function ManageModal({
-  feeds,
-  collections,
-  initialTab = 'feeds',
-  initialSub,
-  initialUrl,
-  onClose,
-  onAddFeed,
-  onImportFeeds,
-  onDeleteFeed,
-  onUpdateFeed,
-  onCreateCollection,
-  onUpdateCollection,
-  onDeleteCollection,
-}: ManageModalProps) {
-  const [tab, setTab] = useState<ManageTab>(initialTab);
-  const [sub, setSub] = useState<Sub | null>(initialSub ? { kind: initialSub, initialUrl } : null);
+export default function ManageModal(
+  {
+    feeds,
+    collections,
+    initialTab = 'feeds',
+    initialSub,
+    initialUrl,
+    onClose,
+    onAddFeed,
+    onImportFeeds,
+    onDeleteFeed,
+    onUpdateFeed,
+    onCreateCollection,
+    onUpdateCollection,
+    onDeleteCollection,
+  }: ManageModalProps,
+  ctx: Context,
+) {
+  const initialUrlVal = read(initialUrl);
+  const tab = signal<ManageTab>(initialTab);
+  const sub = signal<Sub | null>(
+    initialSub ? { kind: initialSub, initialUrl: initialUrlVal } : null,
+  );
   // True while the sub-view on screen is the one the modal *opened into*. Backing
-  // out of that one closes the modal: the list behind it is not where the user
-  // came from, and making a mis-clicked + take two Escapes to dismiss is worse
-  // than skipping a list they never asked for.
-  const [subIsEntry, setSubIsEntry] = useState(!!initialSub);
+  // out of that one closes the modal.
+  const subIsEntry = signal<boolean>(!!initialSub);
 
-  useEffect(() => {
-    if (initialUrl !== undefined) {
-      setTab('feeds');
-      setSub({ kind: 'add-feed', initialUrl });
-      setSubIsEntry(true);
-    }
-  }, [initialUrl]);
+  ctx.watch(
+    () => read(initialUrl),
+    (url) => {
+      if (url !== undefined) {
+        tab.set('feeds');
+        sub.set({ kind: 'add-feed', initialUrl: url });
+        subIsEntry.set(true);
+      }
+    },
+    { immediate: true },
+  );
 
   const openSub = (next: Sub) => {
-    setSub(next);
-    setSubIsEntry(false);
+    sub.set(next);
+    subIsEntry.set(false);
   };
 
-  const back = useCallback(() => {
-    if (subIsEntry) onClose();
-    else setSub(null);
-  }, [subIsEntry, onClose]);
+  const back = () => {
+    if (subIsEntry.peek()) onClose();
+    else sub.set(null);
+  };
 
   // Escape unwinds a sub-view before the modal; the backdrop always closes outright.
-  const onEscape = useCallback(() => {
-    if (sub) back();
+  const onEscape = () => {
+    if (sub.peek()) back();
     else onClose();
-  }, [sub, back, onClose]);
+  };
 
-  const editing =
-    sub?.kind === 'collection' && sub.id ? collections.find((c) => c.id === sub.id) : undefined;
-
-  const subTitle =
-    sub?.kind === 'add-feed'
-      ? '添加订阅源'
-      : sub?.kind === 'collection'
-        ? sub.id
-          ? '编辑合集'
-          : '新建合集'
-        : '';
+  const subTitle = computed(() => {
+    const s = sub.get();
+    if (!s) return '';
+    if (s.kind === 'add-feed') return '添加订阅源';
+    return s.id ? '编辑合集' : '新建合集';
+  });
 
   return (
     <ModalOverlay onClose={onClose} onEscape={onEscape}>
@@ -108,8 +103,6 @@ export default function ManageModal({
           background: 'var(--bg-reader)',
           border: '1px solid var(--border)',
           borderRadius: 'var(--radius-lg)',
-          // Fixed widths would overflow a phone; this modal is reachable on mobile
-          // because it owns the per-feed notification toggle.
           width: 'min(560px, calc(100vw - 32px))',
           maxHeight: '80vh',
           display: 'flex',
@@ -118,104 +111,107 @@ export default function ManageModal({
           animation: 'modalSlideUp 0.18s cubic-bezier(0.34,1.2,0.64,1)',
         }}
       >
-        {/* Header — tabs at the root, a title with a way back inside a sub-view.
-            Never both: the tab bar is what a sub-view replaces, which is also why
-            an open editor cannot have its unsaved rules swapped out from under it. */}
         <div
           style={{
             padding: '16px 24px',
             borderBottom: '1px solid var(--border-light)',
             display: 'flex',
             alignItems: 'center',
-            gap: 10,
+            gap: '10px',
             flexShrink: 0,
           }}
         >
-          {sub ? (
-            <>
-              <button
-                onClick={back}
-                title={subIsEntry ? '关闭' : '返回'}
-                aria-label={subIsEntry ? '关闭' : '返回'}
-                style={{
-                  width: 28,
-                  height: 28,
-                  marginLeft: -6,
-                  borderRadius: 'var(--radius-sm)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  background: 'none',
-                  color: 'var(--text-secondary)',
-                  border: 'none',
-                  cursor: 'pointer',
-                  transition: 'background 0.12s',
-                }}
-                className="hover-bg"
-              >
-                <ArrowLeft size={15} />
-              </button>
-              <span
-                style={{
-                  fontSize: 'var(--text-lg)',
-                  fontWeight: 'var(--weight-semibold)',
-                  color: 'var(--text-primary)',
-                  flex: 1,
-                }}
-              >
-                {subTitle}
-              </span>
-            </>
-          ) : (
-            <>
-              <div
-                style={{
-                  display: 'flex',
-                  gap: 4,
-                  background: 'var(--bg-hover)',
-                  borderRadius: 'var(--radius-md)',
-                  padding: 4,
-                  flexShrink: 0,
-                }}
-              >
-                {(
-                  [
-                    ['feeds', '订阅源'],
-                    ['collections', '合集'],
-                  ] as const
-                ).map(([key, label]) => (
-                  <button
-                    key={key}
-                    onClick={() => setTab(key)}
-                    style={{
-                      padding: '4px 12px',
-                      borderRadius: 'var(--radius-sm)',
-                      fontSize: 'var(--text-md)',
-                      fontWeight: 'var(--weight-medium)',
-                      background: tab === key ? 'var(--bg-reader)' : 'transparent',
-                      color: tab === key ? 'var(--text-primary)' : 'var(--text-secondary)',
-                      border: 'none',
-                      cursor: 'pointer',
-                      boxShadow: tab === key ? 'var(--shadow-xs)' : 'none',
-                      transition: 'all 0.15s',
-                    }}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-              <span style={{ flex: 1, fontSize: 'var(--text-sm)', color: 'var(--text-tertiary)' }}>
-                {tab === 'feeds' ? feeds.length : collections.length} 个
-              </span>
-            </>
-          )}
+          {() =>
+            sub.get() ? (
+              <>
+                <button
+                  onClick={back}
+                  title={() => (subIsEntry.get() ? '关闭' : '返回')}
+                  aria-label={() => (subIsEntry.get() ? '关闭' : '返回')}
+                  style={{
+                    width: '28px',
+                    height: '28px',
+                    marginLeft: '-6px',
+                    borderRadius: 'var(--radius-sm)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    background: 'none',
+                    color: 'var(--text-secondary)',
+                    border: 'none',
+                    cursor: 'pointer',
+                    transition: 'background 0.12s',
+                  }}
+                  className="hover-bg"
+                >
+                  <Icon icon={ArrowLeft} size={15} />
+                </button>
+                <span
+                  style={{
+                    fontSize: 'var(--text-lg)',
+                    fontWeight: 'var(--weight-semibold)',
+                    color: 'var(--text-primary)',
+                    flex: 1,
+                  }}
+                >
+                  {subTitle}
+                </span>
+              </>
+            ) : (
+              <>
+                <div
+                  style={{
+                    display: 'flex',
+                    gap: '4px',
+                    background: 'var(--bg-hover)',
+                    borderRadius: 'var(--radius-md)',
+                    padding: '4px',
+                    flexShrink: 0,
+                  }}
+                >
+                  {(
+                    [
+                      ['feeds', '订阅源'],
+                      ['collections', '合集'],
+                    ] as const
+                  ).map(([key, label]) => (
+                    <button
+                      onClick={() => tab.set(key)}
+                      style={() => {
+                        const active = tab.get() === key;
+                        return {
+                          padding: '4px 12px',
+                          borderRadius: 'var(--radius-sm)',
+                          fontSize: 'var(--text-md)',
+                          fontWeight: 'var(--weight-medium)',
+                          background: active ? 'var(--bg-reader)' : 'transparent',
+                          color: active ? 'var(--text-primary)' : 'var(--text-secondary)',
+                          border: 'none',
+                          cursor: 'pointer',
+                          boxShadow: active ? 'var(--shadow-xs)' : 'none',
+                          transition: 'all 0.15s',
+                        };
+                      }}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                <span style={{ flex: 1, fontSize: 'var(--text-sm)', color: 'var(--text-tertiary)' }}>
+                  {() =>
+                    `${tab.get() === 'feeds' ? read(feeds).length : read(collections).length} 个`
+                  }
+                </span>
+              </>
+            )
+          }
           <button
             onClick={onClose}
             title="关闭"
             aria-label="关闭"
             style={{
-              width: 28,
-              height: 28,
+              width: '28px',
+              height: '28px',
               borderRadius: 'var(--radius-md)',
               background: 'none',
               display: 'flex',
@@ -229,45 +225,57 @@ export default function ManageModal({
             }}
             className="hover-primary-bg"
           >
-            <X size={15} strokeWidth={1.75} />
+            <Icon icon={X} size={15} strokeWidth={1.75} />
           </button>
         </div>
 
-        {sub?.kind === 'add-feed' ? (
-          <AddFeedPanel
-            initialUrl={sub.initialUrl}
-            onAdd={onAddFeed}
-            onImport={onImportFeeds}
-            onDone={back}
-          />
-        ) : sub?.kind === 'collection' ? (
-          <CollectionEditor
-            key={sub.id}
-            collection={editing}
-            feeds={feeds}
-            onCancel={back}
-            onSave={async (name, rules) => {
-              if (editing) await onUpdateCollection(editing.id, { name, rules });
-              else await onCreateCollection({ name, rules });
-              back();
-            }}
-          />
-        ) : tab === 'feeds' ? (
-          <FeedsPanel
-            feeds={feeds}
-            onDelete={onDeleteFeed}
-            onUpdate={onUpdateFeed}
-            onAdd={() => openSub({ kind: 'add-feed' })}
-          />
-        ) : (
-          <CollectionList
-            collections={collections}
-            feeds={feeds}
-            onEdit={(id) => openSub({ kind: 'collection', id })}
-            onDelete={onDeleteCollection}
-            onNew={() => openSub({ kind: 'collection', id: '' })}
-          />
-        )}
+        {() => {
+          const s = sub.get();
+          if (s?.kind === 'add-feed') {
+            return (
+              <AddFeedPanel
+                initialUrl={s.initialUrl}
+                onAdd={onAddFeed}
+                onImport={onImportFeeds}
+                onDone={back}
+              />
+            );
+          }
+          if (s?.kind === 'collection') {
+            const editing = s.id ? read(collections).find((c) => c.id === s.id) : undefined;
+            return (
+              <CollectionEditor
+                collection={editing}
+                feeds={feeds}
+                onCancel={back}
+                onSave={async (name, rules) => {
+                  if (editing) await onUpdateCollection(editing.id, { name, rules });
+                  else await onCreateCollection({ name, rules });
+                  back();
+                }}
+              />
+            );
+          }
+          if (tab.get() === 'feeds') {
+            return (
+              <FeedsPanel
+                feeds={feeds}
+                onDelete={onDeleteFeed}
+                onUpdate={onUpdateFeed}
+                onAdd={() => openSub({ kind: 'add-feed' })}
+              />
+            );
+          }
+          return (
+            <CollectionList
+              collections={collections}
+              feeds={feeds}
+              onEdit={(id) => openSub({ kind: 'collection', id })}
+              onDelete={onDeleteCollection}
+              onNew={() => openSub({ kind: 'collection', id: '' })}
+            />
+          );
+        }}
       </div>
     </ModalOverlay>
   );

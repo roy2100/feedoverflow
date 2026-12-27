@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { read, type Context, type MaybeReactive } from 'underreact';
 
 // Artwork for the OS media controls. Without an explicit list the lock screen
 // falls back to the PWA icon on iOS and to nothing at all on some Android
@@ -14,17 +14,17 @@ const ARTWORK: MediaImage[] = [
 // jump matches the number drawn on the button.
 const SKIP_SECONDS = 15;
 
-interface Options {
+export interface MediaSessionOptions {
   /** Disabled when NativeAudioEngine owns OS media controls via Android Media3. */
-  enabled?: boolean;
-  title: string;
-  artist: string;
-  isPlaying: boolean;
+  enabled?: MaybeReactive<boolean>;
+  title: MaybeReactive<string>;
+  artist: MaybeReactive<string>;
+  isPlaying: MaybeReactive<boolean>;
   /** Current playhead, seconds. */
-  position: number;
+  position: MaybeReactive<number>;
   /** Total length, seconds — 0 when still unknown. */
-  duration: number;
-  playbackRate: number;
+  duration: MaybeReactive<number>;
+  playbackRate: MaybeReactive<number>;
   onPlay: () => void;
   onPause: () => void;
   /** Absolute seek, seconds. */
@@ -38,103 +38,109 @@ interface Options {
 // Control Center, Android notification, macOS Now Playing). Without it the
 // lock screen shows the PWA name as the title and the UA's own default skip
 // buttons, which is what a bare <audio> element gets you.
-export function useMediaSession({
-  enabled = true,
-  title,
-  artist,
-  isPlaying,
-  position,
-  duration,
-  playbackRate,
-  onPlay,
-  onPause,
-  onSeek,
-  onSkip,
-  onStop,
-}: Options) {
-  const ms = enabled && typeof navigator !== 'undefined' ? navigator.mediaSession : undefined;
+export function useMediaSession(
+  ctx: Context,
+  {
+    enabled = true,
+    title,
+    artist,
+    isPlaying,
+    position,
+    duration,
+    playbackRate,
+    onPlay,
+    onPause,
+    onSeek,
+    onSkip,
+    onStop,
+  }: MediaSessionOptions,
+): void {
+  const getMs = () =>
+    read(enabled) && typeof navigator !== 'undefined' ? navigator.mediaSession : undefined;
 
-  // Handlers are registered once and read the latest callbacks through this
-  // ref: re-registering them on every render would mean four times a second
-  // while playing, since `position` ticks with timeupdate.
-  const cbs = useRef({ onPlay, onPause, onSeek, onSkip, onStop });
-  cbs.current = { onPlay, onPause, onSeek, onSkip, onStop };
+  ctx.watch(
+    () => [getMs(), read(title), read(artist)] as const,
+    ([ms, t, a]) => {
+      if (!ms || typeof MediaMetadata === 'undefined') return;
+      try {
+        ms.metadata = new MediaMetadata({ title: t, artist: a, artwork: ARTWORK });
+      } catch {
+        /* unsupported metadata fields */
+      }
+    },
+    { immediate: true },
+  );
 
-  useEffect(() => {
-    if (!ms || typeof MediaMetadata === 'undefined') return;
-    try {
-      ms.metadata = new MediaMetadata({ title, artist, artwork: ARTWORK });
-    } catch {
-      /* unsupported metadata fields */
-    }
-  }, [ms, title, artist]);
-
-  useEffect(() => {
-    if (!ms) return;
-    ms.playbackState = isPlaying ? 'playing' : 'paused';
-  }, [ms, isPlaying]);
+  ctx.watch(
+    () => [getMs(), read(isPlaying)] as const,
+    ([ms, playing]) => {
+      if (!ms) return;
+      ms.playbackState = playing ? 'playing' : 'paused';
+    },
+    { immediate: true },
+  );
 
   // Feeds the scrubber. Skipped while the duration is unknown (streaming
   // sources report 0/Infinity) — setPositionState throws on a non-finite
   // duration or a position past its end.
-  useEffect(() => {
-    if (!ms?.setPositionState) return;
-    if (!Number.isFinite(duration) || duration <= 0) return;
-    try {
-      ms.setPositionState({
-        duration,
-        position: Math.min(Math.max(Number.isFinite(position) ? position : 0, 0), duration),
-        playbackRate: Number.isFinite(playbackRate) && playbackRate > 0 ? playbackRate : 1,
-      });
-    } catch {
-      /* UA rejected position state (e.g. transient boundary mismatch) */
-    }
-  }, [ms, position, duration, playbackRate]);
-
-  useEffect(() => {
-    if (!ms) return;
-    const skip = (sign: number) => (details: MediaSessionActionDetails) =>
-      cbs.current.onSkip(sign * (details.seekOffset || SKIP_SECONDS));
-
-    const handlers: [MediaSessionAction, MediaSessionActionHandler][] = [
-      ['play', () => cbs.current.onPlay()],
-      ['pause', () => cbs.current.onPause()],
-      ['stop', () => cbs.current.onStop()],
-      ['seekbackward', skip(-1)],
-      ['seekforward', skip(1)],
-      [
-        'seekto',
-        (details) => {
-          if (typeof details.seekTime === 'number') cbs.current.onSeek(details.seekTime);
-        },
-      ],
-    ];
-    for (const [action, handler] of handlers) {
-      // Actions a UA doesn't implement throw on assignment rather than no-op.
+  ctx.watch(
+    () => [getMs(), read(position), read(duration), read(playbackRate)] as const,
+    ([ms, pos, dur, rate]) => {
+      if (!ms?.setPositionState) return;
+      if (!Number.isFinite(dur) || dur <= 0) return;
       try {
-        ms.setActionHandler(action, handler);
+        ms.setPositionState({
+          duration: dur,
+          position: Math.min(Math.max(Number.isFinite(pos) ? pos : 0, 0), dur),
+          playbackRate: Number.isFinite(rate) && rate > 0 ? rate : 1,
+        });
       } catch {
-        /* unsupported action */
+        /* UA rejected position state (e.g. transient boundary mismatch) */
       }
-    }
-    return () => {
-      for (const [action] of handlers) {
+    },
+    { immediate: true },
+  );
+
+  ctx.watch(
+    getMs,
+    (ms, onCleanup) => {
+      if (!ms) return;
+      const skip = (sign: number) => (details: MediaSessionActionDetails) =>
+        onSkip(sign * (details.seekOffset || SKIP_SECONDS));
+
+      const handlers: [MediaSessionAction, MediaSessionActionHandler][] = [
+        ['play', () => onPlay()],
+        ['pause', () => onPause()],
+        ['stop', () => onStop()],
+        ['seekbackward', skip(-1)],
+        ['seekforward', skip(1)],
+        [
+          'seekto',
+          (details) => {
+            if (typeof details.seekTime === 'number') onSeek(details.seekTime);
+          },
+        ],
+      ];
+      for (const [action, handler] of handlers) {
+        // Actions a UA doesn't implement throw on assignment rather than no-op.
         try {
-          ms.setActionHandler(action, null);
+          ms.setActionHandler(action, handler);
         } catch {
           /* unsupported action */
         }
       }
-    };
-  }, [ms]);
-
-  // Unmounting means the player was closed: drop the now-playing card rather
-  // than leaving a stale one on the lock screen.
-  useEffect(() => {
-    if (!ms) return;
-    return () => {
-      ms.metadata = null;
-      ms.playbackState = 'none';
-    };
-  }, [ms]);
+      onCleanup(() => {
+        for (const [action] of handlers) {
+          try {
+            ms.setActionHandler(action, null);
+          } catch {
+            /* unsupported action */
+          }
+        }
+        ms.metadata = null;
+        ms.playbackState = 'none';
+      });
+    },
+    { immediate: true },
+  );
 }

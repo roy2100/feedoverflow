@@ -1,4 +1,4 @@
-import { render, screen, fireEvent } from '@testing-library/react';
+import { fireEvent, render, screen } from './testUtils';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import ManageModal from '../components/ManageModal';

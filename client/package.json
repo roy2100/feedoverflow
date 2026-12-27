@@ -8,24 +8,15 @@
     "build": "npm run typecheck && vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.sw.json",
+    "check:jsx": "node scripts/check-underreact.ts src/App.tsx src/main.tsx src/components src/pages src/hooks",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage"
   },
-  "dependencies": {
-    "lucide-react": "^1.16.0",
-    "react": "^18.2.0",
-    "react-dom": "^18.2.0",
-    "zustand": "^5.0.13"
-  },
   "devDependencies": {
     "@testing-library/dom": "^10.4.1",
     "@testing-library/jest-dom": "^6.9.1",
-    "@testing-library/react": "^16.3.2",
     "@types/node": "^24.19.2",
-    "@types/react": "^18.3.31",
-    "@types/react-dom": "^18.3.7",
-    "@vitejs/plugin-react": "^6.0.3",
     "@vitest/coverage-v8": "^4.1.8",
     "jsdom": "^29.1.1",
     "postcss": "^8.5.23",
@@ -45,5 +36,8 @@
     "filelist": {
       "minimatch": "^10.2.5"
     }
+  },
+  "dependencies": {
+    "lucide": "^1.96.0"
   }
 }

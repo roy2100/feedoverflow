@@ -1,5 +1,7 @@
+import type { Context } from 'underreact';
+
 import FeedSidebar from '../components/FeedSidebar';
-import { useStore } from '../store';
+import { store } from '../store';
 import type { MobilePage, View } from '../types';
 
 interface FeedsPageProps {
@@ -8,31 +10,28 @@ interface FeedsPageProps {
   onNavigate: (page: MobilePage) => void;
 }
 
-export default function FeedsPage({
-  onOpenAddModal,
-  onOpenManageModal,
-  onNavigate,
-}: FeedsPageProps) {
-  const { feeds, collections, selectedView, selectView, search, loadArticles } = useStore();
-
+export default function FeedsPage(
+  { onOpenAddModal, onOpenManageModal, onNavigate }: FeedsPageProps,
+  _ctx: Context,
+) {
   const handleSelectView = (view: View) => {
-    selectView(view);
+    store.selectView(view);
     onNavigate('list');
   };
 
   const handleSearch = (query: string) => {
-    search(query);
+    store.search(query);
     onNavigate('list');
   };
 
   return (
     <FeedSidebar
       isMobile
-      feeds={feeds}
-      collections={collections}
-      selectedView={selectedView}
+      feeds={store.feeds}
+      collections={store.collections}
+      selectedView={store.selectedView}
       onSelectView={handleSelectView}
-      onRefresh={() => loadArticles(selectedView)}
+      onRefresh={() => store.loadArticles(store.selectedView.peek())}
       onOpenAddModal={onOpenAddModal}
       onOpenManageModal={onOpenManageModal}
       onOpenSettings={null}

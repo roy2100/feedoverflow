@@ -1,11 +1,14 @@
-import { createContext, useContext } from 'react';
+import type { Context } from 'underreact';
+import { createContextKey, inject, provide } from 'underreact/x/context';
 
 import type { AudioCtxValue } from './types';
 
-export const AudioContext = createContext<AudioCtxValue | null>(null);
+export const AudioContextKey = createContextKey<AudioCtxValue>('AudioContext');
 
-export function useAudio(): AudioCtxValue {
-  const ctx = useContext(AudioContext);
-  if (!ctx) throw new Error('useAudio must be used within an AudioContext.Provider');
-  return ctx;
+export function provideAudio(ctx: Context, value: AudioCtxValue): void {
+  provide(ctx, AudioContextKey, value);
+}
+
+export function useAudio(ctx: Context): AudioCtxValue {
+  return inject(ctx, AudioContextKey);
 }

@@ -1,14 +1,10 @@
-import { X } from 'lucide-react';
-import { useLayoutEffect, useRef, useState } from 'react';
+import { X } from 'lucide';
+import { computed, signal, type Context } from 'underreact';
+import { Icon } from 'underreact/x/icon';
 
-import { useStore } from '../store';
+import { store } from '../store';
 import type { TrendBucket, TrendDays } from '../types';
 import Segmented from './Segmented';
-
-// The 趋势 tab's chart: one bar per local day (articles mentioning the query), a
-// trailing 7-day mean over it, and the list below narrowed to a day on click. It
-// reads and drives the store directly, so desktop and mobile mount it the same way.
-// Rationale: docs/plan-keyword-trend.md.
 
 const PLOT_H = 96;
 const PAD_TOP = 6;
@@ -57,91 +53,71 @@ function barPath(x: number, y: number, w: number, h: number): string {
   return `M${x},${base}V${y + r}Q${x},${y} ${x + r},${y}H${x + w - r}Q${x + w},${y} ${x + w},${y + r}V${base}Z`;
 }
 
-export default function TrendChart() {
-  const view = useStore((s) => s.selectedView);
-  const trend = useStore((s) => s.trend);
-  const setTrendDays = useStore((s) => s.setTrendDays);
-  const setTrendDay = useStore((s) => s.setTrendDay);
+export default function TrendChart(_props: Record<string, never>, ctx: Context) {
+  let wrapEl: HTMLDivElement | null = null;
+  const width = signal(0);
+  const hover = signal<number | null>(null);
 
-  const wrapRef = useRef<HTMLDivElement>(null);
-  const [width, setWidth] = useState(0);
-  const [hover, setHover] = useState<number | null>(null);
+  ctx.onMount(() => {
+    if (!wrapEl) return;
+    width.set(wrapEl.clientWidth);
+    const ro = new ResizeObserver(() => {
+      if (wrapEl) width.set(wrapEl.clientWidth);
+    });
+    ro.observe(wrapEl);
+    ctx.defer(() => ro.disconnect());
+  });
 
-  useLayoutEffect(() => {
-    const el = wrapRef.current;
-    if (!el) return;
-    setWidth(el.clientWidth);
-    const ro = new ResizeObserver(() => setWidth(el.clientWidth));
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
+  const days = computed<TrendDays>(() => store.selectedView.get().days ?? 30);
 
-  const days: TrendDays = view.days ?? 30;
-  const buckets: TrendBucket[] = trend?.buckets ?? [];
-  const n = buckets.length;
-  const counts = buckets.map((b) => b.count);
-  const yMax = niceMax(Math.max(0, ...counts));
-  const avg = days >= 30 ? movingAverage(counts) : [];
-  const hasAvg = avg.some((v) => v !== null);
+  const chart = computed(() => {
+    const view = store.selectedView.get();
+    const trend = store.trend.get();
+    const w = width.get();
+    const d = days.get();
+    const buckets: TrendBucket[] = trend?.buckets ?? [];
+    const n = buckets.length;
+    const counts = buckets.map((b) => b.count);
+    const yMax = niceMax(Math.max(0, ...counts));
+    const avg = d >= 30 ? movingAverage(counts) : [];
+    const hasAvg = avg.some((v) => v !== null);
+    const plotW = Math.max(0, w - PAD_LEFT);
+    const slot = n ? plotW / n : 0;
+    const gap = slot >= 6 ? 2 : 1;
+    const barW = Math.max(1, slot - gap);
+    const yOf = (v: number) => PAD_TOP + PLOT_H - (v / yMax) * PLOT_H;
+    const xOf = (i: number) => PAD_LEFT + i * slot;
+    const selectedIdx = view.day ? buckets.findIndex((b) => b.date === view.day) : -1;
+    const avgPath = avg
+      .map((v, i) => (v === null ? null : `${xOf(i) + slot / 2},${yOf(v)}`))
+      .reduce<string>((acc, p) => (p === null ? acc : acc + (acc ? 'L' : 'M') + p), '');
 
-  const plotW = Math.max(0, width - PAD_LEFT);
-  const slot = n ? plotW / n : 0;
-  const gap = slot >= 6 ? 2 : 1;
-  const barW = Math.max(1, slot - gap);
-  const yOf = (v: number) => PAD_TOP + PLOT_H - (v / yMax) * PLOT_H;
-  const xOf = (i: number) => PAD_LEFT + i * slot;
-
-  const selectedIdx = view.day ? buckets.findIndex((b) => b.date === view.day) : -1;
-  // The tooltip follows the pointer only; a selected day is already spelled out in
-  // the chip under the chart, and a pinned tooltip would sit on top of the bars.
-  const focusIdx = hover;
-  const focus = focusIdx !== null ? buckets[focusIdx] : null;
+    return {
+      view,
+      trend,
+      w,
+      d,
+      buckets,
+      n,
+      yMax,
+      avg,
+      hasAvg,
+      slot,
+      gap,
+      barW,
+      yOf,
+      xOf,
+      selectedIdx,
+      avgPath,
+    };
+  });
 
   const indexAt = (clientX: number, svg: SVGSVGElement) => {
+    const c = chart.peek();
     const x = clientX - svg.getBoundingClientRect().left - PAD_LEFT;
-    if (x < 0 || !slot) return null;
-    return Math.min(n - 1, Math.floor(x / slot));
+    if (x < 0 || !c.slot) return null;
+    return Math.min(c.n - 1, Math.floor(x / c.slot));
   };
-
-  const avgPath = avg
-    .map((v, i) => (v === null ? null : `${xOf(i) + slot / 2},${yOf(v)}`))
-    .reduce<string>((d, p) => (p === null ? d : d + (d ? 'L' : 'M') + p), '');
-
-  const tooltip = focus && focusIdx !== null && (
-    <div
-      style={{
-        position: 'absolute',
-        top: 0,
-        left: Math.min(Math.max(0, xOf(focusIdx) + slot / 2 - 80), Math.max(0, width - 160)),
-        width: 160,
-        padding: '6px 8px',
-        background: 'var(--bg-reader)',
-        border: '1px solid var(--border-light)',
-        borderRadius: 'var(--radius-sm)',
-        boxShadow: '0 2px 8px rgba(0,0,0,0.08)',
-        fontSize: 'var(--text-xs)',
-        lineHeight: 1.5,
-        color: 'var(--text-secondary)',
-        pointerEvents: 'none',
-        zIndex: 1,
-      }}
-    >
-      <div style={{ color: 'var(--text-primary)', fontWeight: 'var(--weight-semibold)' }}>
-        {longLabel(focus.date)}
-        {focusIdx === n - 1 && (
-          <span style={{ color: 'var(--text-tertiary)', fontWeight: 'var(--weight-regular)' }}>
-            {' '}
-            · 进行中
-          </span>
-        )}
-      </div>
-      <div>
-        {focus.count} 篇
-        {focus.total > 0 && ` · 占当日 ${((focus.count / focus.total) * 100).toFixed(1)}%`}
-      </div>
-      {avg[focusIdx] != null && <div>7 日均值 {avg[focusIdx]!.toFixed(1)}</div>}
-    </div>
-  );
 
   return (
     <div
@@ -156,15 +132,18 @@ export default function TrendChart() {
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
-          marginBottom: 8,
+          marginBottom: '8px',
         }}
       >
         <span style={{ fontSize: 'var(--text-sm)', color: 'var(--text-secondary)' }}>
-          近 {days} 天{trend && ` · ${trend.matched} 篇`}
+          {() => {
+            const t = store.trend.get();
+            return `近 ${days.get()} 天${t ? ` · ${t.matched} 篇` : ''}`;
+          }}
         </span>
         <Segmented<TrendDays>
           value={days}
-          onSet={setTrendDays}
+          onSet={store.setTrendDays}
           options={[
             { value: 7, label: '7天' },
             { value: 30, label: '30天' },
@@ -173,161 +152,235 @@ export default function TrendChart() {
         />
       </div>
 
-      <div ref={wrapRef} style={{ position: 'relative', height: PAD_TOP + PLOT_H + 16 }}>
-        {!trend ? (
-          <div
-            className="skeleton-bar"
-            style={{ position: 'absolute', left: PAD_LEFT, right: 0, top: PAD_TOP, height: PLOT_H }}
-          />
-        ) : (
-          width > 0 && (
+      <div
+        ref={(el) => (wrapEl = el as HTMLDivElement | null)}
+        style={{ position: 'relative', height: `${PAD_TOP + PLOT_H + 16}px` }}
+      >
+        {() => {
+          const c = chart.get();
+          const focusIdx = hover.get();
+          if (!c.trend) {
+            return (
+              <div
+                className="skeleton-bar"
+                style={{
+                  position: 'absolute',
+                  left: `${PAD_LEFT}px`,
+                  right: 0,
+                  top: `${PAD_TOP}px`,
+                  height: `${PLOT_H}px`,
+                }}
+              />
+            );
+          }
+          if (c.w <= 0) return null;
+
+          return (
             <svg
-              width={width}
+              width={c.w}
               height={PAD_TOP + PLOT_H + 16}
               role="img"
-              aria-label={`${trend.query} 近 ${days} 天每日文章数，共 ${trend.matched} 篇`}
+              aria-label={`${c.trend.query} 近 ${c.d} 天每日文章数，共 ${c.trend.matched} 篇`}
               style={{ display: 'block', touchAction: 'pan-y', cursor: 'pointer' }}
-              onPointerMove={(e) => setHover(indexAt(e.clientX, e.currentTarget))}
-              onPointerLeave={() => setHover(null)}
+              onPointerMove={(e) =>
+                hover.set(indexAt((e as PointerEvent).clientX, e.currentTarget as SVGSVGElement))
+              }
+              onPointerLeave={() => hover.set(null)}
               onClick={(e) => {
-                const i = indexAt(e.clientX, e.currentTarget);
+                const i = indexAt((e as MouseEvent).clientX, e.currentTarget as SVGSVGElement);
                 if (i === null) return;
-                const date = buckets[i].date;
-                setTrendDay(view.day === date ? null : date);
+                const date = c.buckets[i].date;
+                store.setTrendDay(c.view.day === date ? null : date);
               }}
             >
-              {/* Recessive grid: the baseline and the ceiling only. */}
               <line
                 x1={PAD_LEFT}
-                x2={width}
-                y1={yOf(yMax)}
-                y2={yOf(yMax)}
+                x2={c.w}
+                y1={c.yOf(c.yMax)}
+                y2={c.yOf(c.yMax)}
                 stroke="var(--border-light)"
-                strokeDasharray="2 3"
+                stroke-dasharray="2 3"
               />
-              <line x1={PAD_LEFT} x2={width} y1={yOf(0)} y2={yOf(0)} stroke="var(--border)" />
+              <line x1={PAD_LEFT} x2={c.w} y1={c.yOf(0)} y2={c.yOf(0)} stroke="var(--border)" />
               <text
                 x={PAD_LEFT - 6}
-                y={yOf(yMax) + 3}
-                textAnchor="end"
-                fontSize={10}
+                y={c.yOf(c.yMax) + 3}
+                text-anchor="end"
+                font-size={10}
                 fill="var(--text-tertiary)"
               >
-                {yMax}
+                {c.yMax}
               </text>
               <text
                 x={PAD_LEFT - 6}
-                y={yOf(0) + 3}
-                textAnchor="end"
-                fontSize={10}
+                y={c.yOf(0) + 3}
+                text-anchor="end"
+                font-size={10}
                 fill="var(--text-tertiary)"
               >
                 0
               </text>
 
-              {buckets.map((b, i) => {
+              {c.buckets.map((b, i) => {
                 if (!b.count) return null;
-                const y = yOf(b.count);
-                const dimmed = selectedIdx >= 0 && i !== selectedIdx;
-                const strong = i === focusIdx || i === selectedIdx;
-                const today = i === n - 1;
+                const y = c.yOf(b.count);
+                const dimmed = c.selectedIdx >= 0 && i !== c.selectedIdx;
+                const strong = i === focusIdx || i === c.selectedIdx;
+                const today = i === c.n - 1;
                 return (
                   <path
-                    key={b.date}
-                    d={barPath(xOf(i) + gap / 2, y, barW, yOf(0) - y)}
+                    d={barPath(c.xOf(i) + c.gap / 2, y, c.barW, c.yOf(0) - y)}
                     fill={strong ? 'var(--accent)' : 'var(--accent-light)'}
-                    fillOpacity={strong ? 1 : dimmed ? 0.18 : today ? 0.25 : 0.45}
+                    fill-opacity={strong ? 1 : dimmed ? 0.18 : today ? 0.25 : 0.45}
                   />
                 );
               })}
 
-              {hasAvg && (
+              {c.hasAvg && (
                 <path
-                  d={avgPath}
+                  d={c.avgPath}
                   fill="none"
                   stroke="var(--accent)"
-                  strokeWidth={2}
-                  strokeLinejoin="round"
-                  strokeLinecap="round"
-                  opacity={selectedIdx >= 0 ? 0.35 : 1}
-                  pointerEvents="none"
+                  stroke-width={2}
+                  stroke-linejoin="round"
+                  stroke-linecap="round"
+                  opacity={c.selectedIdx >= 0 ? 0.35 : 1}
+                  pointer-events="none"
                 />
               )}
 
-              {n > 0 &&
-                [0, Math.floor((n - 1) / 2), n - 1].map((i, k) => (
+              {c.n > 0 &&
+                [0, Math.floor((c.n - 1) / 2), c.n - 1].map((i, k) => (
                   <text
-                    key={i}
-                    x={k === 0 ? PAD_LEFT : k === 2 ? width : xOf(i) + slot / 2}
+                    x={k === 0 ? PAD_LEFT : k === 2 ? c.w : c.xOf(i) + c.slot / 2}
                     y={PAD_TOP + PLOT_H + 13}
-                    textAnchor={k === 0 ? 'start' : k === 2 ? 'end' : 'middle'}
-                    fontSize={10}
+                    text-anchor={k === 0 ? 'start' : k === 2 ? 'end' : 'middle'}
+                    font-size={10}
                     fill="var(--text-tertiary)"
                   >
-                    {k === 2 ? '今天' : shortLabel(buckets[i].date)}
+                    {k === 2 ? '今天' : shortLabel(c.buckets[i].date)}
                   </text>
                 ))}
             </svg>
-          )
-        )}
-        {tooltip}
+          );
+        }}
+
+        {() => {
+          const c = chart.get();
+          const focusIdx = hover.get();
+          const focus = focusIdx !== null ? c.buckets[focusIdx] : null;
+          if (!focus || focusIdx === null) return null;
+          const left = Math.min(
+            Math.max(0, c.xOf(focusIdx) + c.slot / 2 - 80),
+            Math.max(0, c.w - 160),
+          );
+          return (
+            <div
+              style={{
+                position: 'absolute',
+                top: 0,
+                left: `${left}px`,
+                width: '160px',
+                padding: '6px 8px',
+                background: 'var(--bg-reader)',
+                border: '1px solid var(--border-light)',
+                borderRadius: 'var(--radius-sm)',
+                boxShadow: '0 2px 8px rgba(0,0,0,0.08)',
+                fontSize: 'var(--text-xs)',
+                lineHeight: 1.5,
+                color: 'var(--text-secondary)',
+                pointerEvents: 'none',
+                zIndex: 1,
+              }}
+            >
+              <div style={{ color: 'var(--text-primary)', fontWeight: 'var(--weight-semibold)' }}>
+                {longLabel(focus.date)}
+                {focusIdx === c.n - 1 && (
+                  <span
+                    style={{ color: 'var(--text-tertiary)', fontWeight: 'var(--weight-regular)' }}
+                  >
+                    {' '}
+                    · 进行中
+                  </span>
+                )}
+              </div>
+              <div>
+                {focus.count} 篇
+                {focus.total > 0 && ` · 占当日 ${((focus.count / focus.total) * 100).toFixed(1)}%`}
+              </div>
+              {c.avg[focusIdx] != null && <div>7 日均值 {c.avg[focusIdx]!.toFixed(1)}</div>}
+            </div>
+          );
+        }}
       </div>
 
       <div
         style={{
           display: 'flex',
           alignItems: 'center',
-          gap: 12,
-          minHeight: 20,
-          marginTop: 2,
+          gap: '12px',
+          minHeight: '20px',
+          marginTop: '2px',
           fontSize: 'var(--text-xs)',
           color: 'var(--text-tertiary)',
         }}
       >
-        {hasAvg && (
-          <>
-            <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-              <span
-                style={{
-                  width: 8,
-                  height: 8,
-                  borderRadius: 2,
-                  background: 'var(--accent-light)',
-                  opacity: 0.45,
-                }}
-              />
-              每日篇数
-            </span>
-            <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-              <span
-                style={{ width: 12, height: 2, borderRadius: 1, background: 'var(--accent)' }}
-              />
-              7 日均值
-            </span>
-          </>
-        )}
-        {selectedIdx >= 0 && (
-          <button
-            onClick={() => setTrendDay(null)}
-            title="显示全部日期"
-            style={{
-              marginLeft: 'auto',
-              display: 'flex',
-              alignItems: 'center',
-              gap: 4,
-              fontSize: 'var(--text-xs)',
-              color: 'var(--accent)',
-              background: 'var(--bg-selected)',
-              border: 'none',
-              borderRadius: 'var(--radius-sm)',
-              padding: '2px 6px',
-              cursor: 'pointer',
-            }}
-          >
-            {longLabel(buckets[selectedIdx].date)} · {buckets[selectedIdx].count} 篇
-            <X size={11} />
-          </button>
-        )}
+        {() => {
+          const c = chart.get();
+          return (
+            <>
+              {c.hasAvg && (
+                <>
+                  <span style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                    <span
+                      style={{
+                        width: '8px',
+                        height: '8px',
+                        borderRadius: 'var(--radius-xs)',
+                        background: 'var(--accent-light)',
+                        opacity: 0.45,
+                      }}
+                    />
+                    每日篇数
+                  </span>
+                  <span style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                    <span
+                      style={{
+                        width: '12px',
+                        height: '2px',
+                        borderRadius: 'var(--radius-xs)',
+                        background: 'var(--accent)',
+                      }}
+                    />
+                    7 日均值
+                  </span>
+                </>
+              )}
+              {c.selectedIdx >= 0 && (
+                <button
+                  onClick={() => store.setTrendDay(null)}
+                  title="显示全部日期"
+                  style={{
+                    marginLeft: 'auto',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '4px',
+                    fontSize: 'var(--text-xs)',
+                    color: 'var(--accent)',
+                    background: 'var(--bg-selected)',
+                    border: 'none',
+                    borderRadius: 'var(--radius-sm)',
+                    padding: '2px 6px',
+                    cursor: 'pointer',
+                  }}
+                >
+                  {longLabel(c.buckets[c.selectedIdx].date)} · {c.buckets[c.selectedIdx].count} 篇
+                  <Icon icon={X} size={11} />
+                </button>
+              )}
+            </>
+          );
+        }}
       </div>
     </div>
   );

@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from './testUtils';
 import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest';
 
 import LoginForm from '../components/LoginForm';
@@ -17,8 +17,8 @@ afterEach(() => {
 });
 
 function fill(user: string, pass: string) {
-  fireEvent.change(screen.getByPlaceholderText('用户名'), { target: { value: user } });
-  fireEvent.change(screen.getByPlaceholderText('密码'), { target: { value: pass } });
+  fireEvent.input(screen.getByPlaceholderText('用户名'), { target: { value: user } });
+  fireEvent.input(screen.getByPlaceholderText('密码'), { target: { value: pass } });
 }
 
 describe('LoginForm', () => {

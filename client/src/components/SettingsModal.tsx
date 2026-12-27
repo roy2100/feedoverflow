@@ -1,7 +1,8 @@
-import { X, CheckCircle } from 'lucide-react';
-import { useState, useEffect } from 'react';
+import { CheckCircle, X } from 'lucide';
+import { computed, signal, type Context } from 'underreact';
+import { Icon } from 'underreact/x/icon';
 
-import { useStore } from '../store';
+import { store } from '../store';
 import type { LLMConfig } from '../types';
 import ModalOverlay from './ModalOverlay';
 
@@ -9,24 +10,24 @@ interface SettingsModalProps {
   onClose: () => void;
 }
 
-const sectionStyle: React.CSSProperties = {
+const sectionStyle = {
   fontSize: 'var(--text-xs)',
   fontWeight: 'var(--weight-semibold)',
   letterSpacing: '0.1em',
   textTransform: 'uppercase',
   color: 'var(--text-tertiary)',
-  marginBottom: 12,
+  marginBottom: '12px',
 };
 
-const labelStyle: React.CSSProperties = {
+const labelStyle = {
   display: 'block',
   fontSize: 'var(--text-sm)',
   fontWeight: 'var(--weight-medium)',
   color: 'var(--text-secondary)',
-  marginBottom: 4,
+  marginBottom: '4px',
 };
 
-const inputStyle: React.CSSProperties = {
+const inputStyle = {
   width: '100%',
   padding: '8px 12px',
   fontSize: 'var(--text-md)',
@@ -39,7 +40,7 @@ const inputStyle: React.CSSProperties = {
   fontFamily: 'monospace',
 };
 
-const primaryBtnStyle: React.CSSProperties = {
+const primaryBtnStyle = {
   padding: '8px 16px',
   borderRadius: 'var(--radius-md)',
   fontSize: 'var(--text-md)',
@@ -51,10 +52,10 @@ const primaryBtnStyle: React.CSSProperties = {
   whiteSpace: 'nowrap',
   display: 'flex',
   alignItems: 'center',
-  gap: 4,
+  gap: '4px',
 };
 
-const secondaryBtnStyle: React.CSSProperties = {
+const secondaryBtnStyle = {
   padding: '8px 14px',
   borderRadius: 'var(--radius-md)',
   fontSize: 'var(--text-md)',
@@ -66,123 +67,114 @@ const secondaryBtnStyle: React.CSSProperties = {
   transition: 'background 0.12s',
 };
 
-export default function SettingsModal({ onClose }: SettingsModalProps) {
-  const [rsshubBase, setRsshubBase] = useState('');
-  const [saving, setSaving] = useState(false);
-  const [saved, setSaved] = useState(false);
-  const [error, setError] = useState('');
+export default function SettingsModal({ onClose }: SettingsModalProps, ctx: Context) {
+  const rsshubBase = signal('');
+  const saving = signal(false);
+  const saved = signal(false);
+  const error = signal('');
 
-  // Translation service. `keySet` is all the server will say about the API key —
-  // it is never returned, so the input starts empty and only a non-empty submit
-  // replaces it. `editingKey` is what reveals the field once one is stored.
-  const [llmBase, setLlmBase] = useState('');
-  const [llmModel, setLlmModel] = useState('');
-  const [keySet, setKeySet] = useState(false);
-  // The switch is the intent, the key is the capability — both are needed before
-  // anything is translated, which is why the checkbox is disabled without a key
-  // rather than silently doing nothing.
-  const [llmEnabled, setLlmEnabled] = useState(false);
-  const [llmKey, setLlmKey] = useState('');
-  const [editingKey, setEditingKey] = useState(false);
-  const [llmDirty, setLlmDirty] = useState(false);
-  const [llmSaving, setLlmSaving] = useState(false);
-  const [llmSaved, setLlmSaved] = useState(false);
-  const [llmError, setLlmError] = useState('');
-  const [testing, setTesting] = useState(false);
-  const [testResult, setTestResult] = useState<{ ok: boolean; message: string } | null>(null);
-  // The key input is on screen when there is nothing stored yet, or when 更改
-  // opened it. This is also what decides whether a save carries the key.
-  const keyEditable = !keySet || editingKey;
+  const llmBase = signal('');
+  const llmModel = signal('');
+  const keySet = signal(false);
+  const llmEnabled = signal(false);
+  const llmKey = signal('');
+  const editingKey = signal(false);
+  const llmDirty = signal(false);
+  const llmSaving = signal(false);
+  const llmSaved = signal(false);
+  const llmError = signal('');
+  const testing = signal(false);
+  const testResult = signal<{ ok: boolean; message: string } | null>(null);
+  const keyEditable = computed(() => !keySet.get() || editingKey.get());
 
-  useEffect(() => {
-    fetch('/api/settings')
-      .then((r) => r.json())
-      .then((s) => setRsshubBase(s.rsshub_base_url || 'http://localhost:1200'))
-      .catch(() => setRsshubBase('http://localhost:1200'));
-  }, []);
+  let savedTimer: ReturnType<typeof setTimeout> | undefined;
+  let llmSavedTimer: ReturnType<typeof setTimeout> | undefined;
+  ctx.defer(() => {
+    if (savedTimer) clearTimeout(savedTimer);
+    if (llmSavedTimer) clearTimeout(llmSavedTimer);
+  });
 
-  useEffect(() => {
-    fetch('/api/llm/config')
-      .then((r) => (r.ok ? r.json() : null))
-      .then((c: LLMConfig | null) => {
-        if (!c) return;
-        setLlmBase(c.base_url);
-        setLlmModel(c.model);
-        setKeySet(c.key_set);
-        setLlmEnabled(c.enabled);
-      })
-      .catch(() => {});
-  }, []);
+  fetch('/api/settings')
+    .then((r) => r.json())
+    .then((s) => {
+      if (!ctx.signal.aborted) rsshubBase.set(s.rsshub_base_url || 'http://localhost:1200');
+    })
+    .catch(() => {
+      if (!ctx.signal.aborted) rsshubBase.set('http://localhost:1200');
+    });
+
+  fetch('/api/llm/config')
+    .then((r) => (r.ok ? r.json() : null))
+    .then((c: LLMConfig | null) => {
+      if (!c || ctx.signal.aborted) return;
+      llmBase.set(c.base_url);
+      llmModel.set(c.model);
+      keySet.set(c.key_set);
+      llmEnabled.set(c.enabled);
+    })
+    .catch(() => {});
 
   const handleSaveLLM = async () => {
-    setLlmSaving(true);
-    setLlmError('');
-    setLlmSaved(false);
-    setTestResult(null);
+    llmSaving.set(true);
+    llmError.set('');
+    llmSaved.set(false);
+    testResult.set(null);
     try {
-      // The key rides along exactly when its input is on screen — which is either
-      // because none is stored yet, or because 更改 opened it. Keying this off
-      // `editingKey` alone would silently drop the very first key ever entered,
-      // since the initial empty state shows the input without any 更改 to click.
-      // When it is hidden, a model-only edit cannot blank a stored credential the
-      // browser never saw.
+      const editable = keyEditable.peek();
       const patch: Record<string, string | boolean> = {
-        base_url: llmBase.trim(),
-        model: llmModel.trim(),
-        enabled: llmEnabled,
+        base_url: llmBase.peek().trim(),
+        model: llmModel.peek().trim(),
+        enabled: llmEnabled.peek(),
       };
-      if (keyEditable) patch.api_key = llmKey.trim();
+      if (editable) patch.api_key = llmKey.peek().trim();
       const r = await fetch('/api/llm/config', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(patch),
       });
       if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || '保存失败');
-      const nowKeySet = keyEditable ? llmKey.trim() !== '' : keySet;
-      if (keyEditable) {
-        setKeySet(nowKeySet);
-        setLlmKey('');
-        setEditingKey(false);
+      const nowKeySet = editable ? llmKey.peek().trim() !== '' : keySet.peek();
+      if (editable) {
+        keySet.set(nowKeySet);
+        llmKey.set('');
+        editingKey.set(false);
       }
-      // The reader's AI actions appear as soon as an endpoint is usable, without a reload.
-      useStore.getState().setLlmReady(nowKeySet && llmBase.trim() !== '' && llmModel.trim() !== '');
-      setLlmDirty(false);
-      setLlmSaved(true);
-      setTimeout(() => setLlmSaved(false), 2500);
+      store.setLlmReady(nowKeySet && llmBase.peek().trim() !== '' && llmModel.peek().trim() !== '');
+      llmDirty.set(false);
+      llmSaved.set(true);
+      if (llmSavedTimer) clearTimeout(llmSavedTimer);
+      llmSavedTimer = setTimeout(() => llmSaved.set(false), 2500);
     } catch (err) {
-      setLlmError((err as Error).message || '保存失败');
+      llmError.set((err as Error).message || '保存失败');
     } finally {
-      setLlmSaving(false);
+      llmSaving.set(false);
     }
   };
 
-  // Runs one real translation through the stored config. A health check would pass
-  // on a wrong model name or a key without chat permission and still leave every
-  // title untranslated, so this exercises the path the worker actually uses.
   const handleTestLLM = async () => {
-    setTesting(true);
-    setTestResult(null);
+    testing.set(true);
+    testResult.set(null);
     try {
       const r = await fetch('/api/llm/config/test', { method: 'POST' });
       const body = await r.json().catch(() => ({}));
-      setTestResult(
+      testResult.set(
         body.ok
           ? { ok: true, message: '连接成功' }
           : { ok: false, message: body.error || '连接失败' },
       );
     } catch {
-      setTestResult({ ok: false, message: '连接失败' });
+      testResult.set({ ok: false, message: '连接失败' });
     } finally {
-      setTesting(false);
+      testing.set(false);
     }
   };
 
   const handleSave = async () => {
-    const val = rsshubBase.trim();
+    const val = rsshubBase.peek().trim();
     if (!val) return;
-    setSaving(true);
-    setError('');
-    setSaved(false);
+    saving.set(true);
+    error.set('');
+    saved.set(false);
     try {
       const r = await fetch('/api/settings', {
         method: 'PATCH',
@@ -190,12 +182,13 @@ export default function SettingsModal({ onClose }: SettingsModalProps) {
         body: JSON.stringify({ rsshub_base_url: val }),
       });
       if (!r.ok) throw new Error('保存失败');
-      setSaved(true);
-      setTimeout(() => setSaved(false), 2500);
+      saved.set(true);
+      if (savedTimer) clearTimeout(savedTimer);
+      savedTimer = setTimeout(() => saved.set(false), 2500);
     } catch (err) {
-      setError((err as Error).message || '保存失败');
+      error.set((err as Error).message || '保存失败');
     } finally {
-      setSaving(false);
+      saving.set(false);
     }
   };
 
@@ -234,8 +227,8 @@ export default function SettingsModal({ onClose }: SettingsModalProps) {
           <button
             onClick={onClose}
             style={{
-              width: 28,
-              height: 28,
+              width: '28px',
+              height: '28px',
               borderRadius: 'var(--radius-md)',
               background: 'none',
               display: 'flex',
@@ -248,24 +241,23 @@ export default function SettingsModal({ onClose }: SettingsModalProps) {
             }}
             className="hover-primary-bg"
           >
-            <X size={15} strokeWidth={1.75} />
+            <Icon icon={X} size={15} strokeWidth={1.75} />
           </button>
         </div>
 
         {/* Body */}
         <div style={{ padding: '20px 24px 24px' }}>
-          {/* Section: RSSHub */}
           <p style={sectionStyle}>RSSHub</p>
 
-          <div style={{ marginBottom: 16 }}>
+          <div style={{ marginBottom: '16px' }}>
             <label style={labelStyle}>实例地址</label>
-            <div style={{ display: 'flex', gap: 8 }}>
+            <div style={{ display: 'flex', gap: '8px' }}>
               <input
                 type="text"
                 value={rsshubBase}
-                onChange={(e) => {
-                  setRsshubBase(e.target.value);
-                  setSaved(false);
+                onInput={(e) => {
+                  rsshubBase.set((e.currentTarget as HTMLInputElement).value);
+                  saved.set(false);
                 }}
                 placeholder="http://localhost:1200"
                 style={{
@@ -280,49 +272,54 @@ export default function SettingsModal({ onClose }: SettingsModalProps) {
                   transition: 'border-color 0.15s',
                   fontFamily: 'monospace',
                 }}
-                onFocus={(e) => (e.target.style.borderColor = 'var(--accent)')}
-                onBlur={(e) => (e.target.style.borderColor = 'var(--border)')}
+                onFocus={(e) => ((e.currentTarget as HTMLInputElement).style.borderColor = 'var(--accent)')}
+                onBlur={(e) => ((e.currentTarget as HTMLInputElement).style.borderColor = 'var(--border)')}
               />
               <button
                 onClick={handleSave}
-                disabled={saving || !rsshubBase.trim()}
-                style={{
-                  padding: '8px 16px',
-                  borderRadius: 'var(--radius-md)',
-                  fontSize: 'var(--text-md)',
-                  fontWeight: 'var(--weight-medium)',
-                  background: saved
-                    ? 'var(--accent)'
-                    : saving || !rsshubBase.trim()
-                      ? 'var(--bg-selected)'
-                      : 'var(--accent)',
-                  color: saving || !rsshubBase.trim() ? 'var(--text-tertiary)' : '#fff',
-                  border: 'none',
-                  cursor: saving || !rsshubBase.trim() ? 'default' : 'pointer',
-                  opacity: saving || !rsshubBase.trim() ? 0.7 : 1,
-                  transition: 'background 0.15s',
-                  whiteSpace: 'nowrap',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 4,
+                disabled={() => saving.get() || !rsshubBase.get().trim()}
+                style={() => {
+                  const isDisabled = saving.get() || !rsshubBase.get().trim();
+                  return {
+                    padding: '8px 16px',
+                    borderRadius: 'var(--radius-md)',
+                    fontSize: 'var(--text-md)',
+                    fontWeight: 'var(--weight-medium)',
+                    background: saved.get()
+                      ? 'var(--accent)'
+                      : isDisabled
+                        ? 'var(--bg-selected)'
+                        : 'var(--accent)',
+                    color: isDisabled ? 'var(--text-tertiary)' : '#fff',
+                    border: 'none',
+                    cursor: isDisabled ? 'default' : 'pointer',
+                    opacity: isDisabled ? 0.7 : 1,
+                    transition: 'background 0.15s',
+                    whiteSpace: 'nowrap',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '4px',
+                  };
                 }}
               >
-                {saved ? (
-                  <>
-                    <CheckCircle size={13} /> 已保存
-                  </>
-                ) : saving ? (
-                  '保存中…'
-                ) : (
-                  '保存'
-                )}
+                {() =>
+                  saved.get() ? (
+                    <>
+                      <Icon icon={CheckCircle} size={13} /> 已保存
+                    </>
+                  ) : saving.get() ? (
+                    '保存中…'
+                  ) : (
+                    '保存'
+                  )
+                }
               </button>
             </div>
             <p
               style={{
                 fontSize: 'var(--text-sm)',
                 color: 'var(--text-tertiary)',
-                marginTop: 6,
+                marginTop: '6px',
                 lineHeight: 1.6,
               }}
             >
@@ -331,180 +328,207 @@ export default function SettingsModal({ onClose }: SettingsModalProps) {
             </p>
           </div>
 
-          {error && (
-            <p style={{ fontSize: 'var(--text-sm)', color: 'var(--red)', marginTop: 8 }}>{error}</p>
-          )}
+          {() =>
+            error.get() ? (
+              <p style={{ fontSize: 'var(--text-sm)', color: 'var(--red)', marginTop: '8px' }}>
+                {error}
+              </p>
+            ) : null
+          }
 
-          {/* Section: translation service */}
           <p
             style={{
               ...sectionStyle,
-              marginTop: 20,
-              paddingTop: 20,
+              marginTop: '20px',
+              paddingTop: '20px',
               borderTop: '1px solid var(--border-light)',
             }}
           >
             翻译服务
           </p>
 
-          <div style={{ marginBottom: 12 }}>
+          <div style={{ marginBottom: '12px' }}>
             <label style={labelStyle}>API 地址</label>
             <input
               type="text"
               value={llmBase}
-              onChange={(e) => {
-                setLlmBase(e.target.value);
-                setLlmDirty(true);
+              onInput={(e) => {
+                llmBase.set((e.currentTarget as HTMLInputElement).value);
+                llmDirty.set(true);
               }}
               placeholder="https://api.deepseek.com"
               style={inputStyle}
-              onFocus={(e) => (e.target.style.borderColor = 'var(--accent)')}
-              onBlur={(e) => (e.target.style.borderColor = 'var(--border)')}
+              onFocus={(e) => ((e.currentTarget as HTMLInputElement).style.borderColor = 'var(--accent)')}
+              onBlur={(e) => ((e.currentTarget as HTMLInputElement).style.borderColor = 'var(--border)')}
             />
           </div>
 
-          <div style={{ marginBottom: 12 }}>
+          <div style={{ marginBottom: '12px' }}>
             <label style={labelStyle}>模型</label>
             <input
               type="text"
               value={llmModel}
-              onChange={(e) => {
-                setLlmModel(e.target.value);
-                setLlmDirty(true);
+              onInput={(e) => {
+                llmModel.set((e.currentTarget as HTMLInputElement).value);
+                llmDirty.set(true);
               }}
               placeholder="deepseek-chat"
               style={inputStyle}
-              onFocus={(e) => (e.target.style.borderColor = 'var(--accent)')}
-              onBlur={(e) => (e.target.style.borderColor = 'var(--border)')}
+              onFocus={(e) => ((e.currentTarget as HTMLInputElement).style.borderColor = 'var(--accent)')}
+              onBlur={(e) => ((e.currentTarget as HTMLInputElement).style.borderColor = 'var(--border)')}
             />
           </div>
 
-          <div style={{ marginBottom: 12 }}>
+          <div style={{ marginBottom: '12px' }}>
             <label style={labelStyle}>API Key</label>
-            {!keyEditable ? (
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <span
-                  style={{
-                    flex: 1,
-                    padding: '8px 12px',
-                    background: 'var(--bg-selected)',
-                    border: '1px solid var(--border)',
-                    borderRadius: 'var(--radius-md)',
-                    fontSize: 'var(--text-md)',
-                    fontFamily: 'monospace',
-                    color: 'var(--text-tertiary)',
-                    letterSpacing: '0.15em',
+            {() =>
+              !keyEditable.get() ? (
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <span
+                    style={{
+                      flex: 1,
+                      padding: '8px 12px',
+                      background: 'var(--bg-selected)',
+                      border: '1px solid var(--border)',
+                      borderRadius: 'var(--radius-md)',
+                      fontSize: 'var(--text-md)',
+                      fontFamily: 'monospace',
+                      color: 'var(--text-tertiary)',
+                      letterSpacing: '0.15em',
+                    }}
+                  >
+                    ••••••••••••
+                  </span>
+                  <button
+                    onClick={() => {
+                      editingKey.set(true);
+                      llmDirty.set(true);
+                    }}
+                    style={secondaryBtnStyle}
+                    className="hover-bg"
+                  >
+                    更改
+                  </button>
+                </div>
+              ) : (
+                <input
+                  type="password"
+                  value={llmKey}
+                  onInput={(e) => {
+                    llmKey.set((e.currentTarget as HTMLInputElement).value);
+                    llmDirty.set(true);
                   }}
-                >
-                  ••••••••••••
-                </span>
-                <button
-                  onClick={() => {
-                    setEditingKey(true);
-                    setLlmDirty(true);
-                  }}
-                  style={secondaryBtnStyle}
-                  className="hover-bg"
-                >
-                  更改
-                </button>
-              </div>
-            ) : (
-              <input
-                type="password"
-                value={llmKey}
-                onChange={(e) => {
-                  setLlmKey(e.target.value);
-                  setLlmDirty(true);
-                }}
-                placeholder="sk-…"
-                autoComplete="off"
-                style={inputStyle}
-                onFocus={(e) => (e.target.style.borderColor = 'var(--accent)')}
-                onBlur={(e) => (e.target.style.borderColor = 'var(--border)')}
-              />
-            )}
+                  placeholder="sk-…"
+                  autocomplete="off"
+                  style={inputStyle}
+                  onFocus={(e) =>
+                    ((e.currentTarget as HTMLInputElement).style.borderColor = 'var(--accent)')
+                  }
+                  onBlur={(e) =>
+                    ((e.currentTarget as HTMLInputElement).style.borderColor = 'var(--border)')
+                  }
+                />
+              )
+            }
           </div>
 
           <label
-            style={{
+            style={() => ({
               display: 'flex',
               alignItems: 'center',
-              gap: 8,
-              marginBottom: 14,
+              gap: '8px',
+              marginBottom: '14px',
               fontSize: 'var(--text-md)',
-              color: keySet ? 'var(--text-primary)' : 'var(--text-tertiary)',
-              cursor: keySet ? 'pointer' : 'default',
-            }}
-            title={keySet ? '' : '请先填写并保存 API Key'}
+              color: keySet.get() ? 'var(--text-primary)' : 'var(--text-tertiary)',
+              cursor: keySet.get() ? 'pointer' : 'default',
+            })}
+            title={() => (keySet.get() ? '' : '请先填写并保存 API Key')}
           >
             <input
               type="checkbox"
               checked={llmEnabled}
-              disabled={!keySet}
+              disabled={() => !keySet.get()}
               onChange={(e) => {
-                setLlmEnabled(e.target.checked);
-                setLlmDirty(true);
+                llmEnabled.set((e.currentTarget as HTMLInputElement).checked);
+                llmDirty.set(true);
               }}
-              style={{ cursor: keySet ? 'pointer' : 'default', accentColor: 'var(--accent)' }}
+              style={() => ({
+                cursor: keySet.get() ? 'pointer' : 'default',
+                accentColor: 'var(--accent)',
+              })}
             />
             翻译文章标题
           </label>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
             <button
               onClick={handleSaveLLM}
               disabled={llmSaving}
-              style={{
+              style={() => ({
                 ...primaryBtnStyle,
-                opacity: llmSaving ? 0.7 : 1,
-                cursor: llmSaving ? 'default' : 'pointer',
-              }}
+                opacity: llmSaving.get() ? 0.7 : 1,
+                cursor: llmSaving.get() ? 'default' : 'pointer',
+              })}
             >
-              {llmSaved ? (
-                <>
-                  <CheckCircle size={13} /> 已保存
-                </>
-              ) : llmSaving ? (
-                '保存中…'
-              ) : (
-                '保存'
-              )}
+              {() =>
+                llmSaved.get() ? (
+                  <>
+                    <Icon icon={CheckCircle} size={13} /> 已保存
+                  </>
+                ) : llmSaving.get() ? (
+                  '保存中…'
+                ) : (
+                  '保存'
+                )
+              }
             </button>
-            {/* Tests what is stored, so unsaved edits would test the wrong thing. */}
             <button
               onClick={handleTestLLM}
-              disabled={testing || llmDirty || !keySet}
-              title={llmDirty ? '请先保存' : !keySet ? '请先填写 API Key' : '发送一次真实翻译请求'}
-              style={{
-                ...secondaryBtnStyle,
-                opacity: testing || llmDirty || !keySet ? 0.5 : 1,
-                cursor: testing || llmDirty || !keySet ? 'default' : 'pointer',
+              disabled={() => testing.get() || llmDirty.get() || !keySet.get()}
+              title={() =>
+                llmDirty.get()
+                  ? '请先保存'
+                  : !keySet.get()
+                    ? '请先填写 API Key'
+                    : '发送一次真实翻译请求'
+              }
+              style={() => {
+                const isDisabled = testing.get() || llmDirty.get() || !keySet.get();
+                return {
+                  ...secondaryBtnStyle,
+                  opacity: isDisabled ? 0.5 : 1,
+                  cursor: isDisabled ? 'default' : 'pointer',
+                };
               }}
             >
-              {testing ? '测试中…' : '测试连接'}
+              {() => (testing.get() ? '测试中…' : '测试连接')}
             </button>
-            {testResult && (
-              <span
-                style={{
-                  fontSize: 'var(--text-sm)',
-                  color: testResult.ok ? 'var(--accent)' : 'var(--red)',
-                }}
-              >
-                {testResult.message}
-              </span>
-            )}
+            {() => {
+              const res = testResult.get();
+              return res ? (
+                <span
+                  style={{
+                    fontSize: 'var(--text-sm)',
+                    color: res.ok ? 'var(--accent)' : 'var(--red)',
+                  }}
+                >
+                  {res.message}
+                </span>
+              ) : null;
+            }}
           </div>
-          {llmError && (
-            <p style={{ fontSize: 'var(--text-sm)', color: 'var(--red)', marginTop: 8 }}>
-              {llmError}
-            </p>
-          )}
+          {() =>
+            llmError.get() ? (
+              <p style={{ fontSize: 'var(--text-sm)', color: 'var(--red)', marginTop: '8px' }}>
+                {llmError}
+              </p>
+            ) : null
+          }
           <p
             style={{
               fontSize: 'var(--text-sm)',
               color: 'var(--text-tertiary)',
-              marginTop: 8,
+              marginTop: '8px',
               lineHeight: 1.6,
             }}
           >

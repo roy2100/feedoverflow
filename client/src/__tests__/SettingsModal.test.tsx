@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from './testUtils';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import SettingsModal from '../components/SettingsModal';
@@ -50,7 +50,7 @@ describe('SettingsModal translation service', () => {
     render(<SettingsModal onClose={vi.fn()} />);
 
     const input = await screen.findByPlaceholderText('sk-…');
-    fireEvent.change(input, { target: { value: 'sk-first-key' } });
+    fireEvent.input(input, { target: { value: 'sk-first-key' } });
     saveLLM();
 
     await waitFor(() => expect(llmPatches(patches)).toHaveLength(1));
@@ -64,7 +64,7 @@ describe('SettingsModal translation service', () => {
     const input = await screen.findByPlaceholderText('sk-…');
     expect(screen.getByText('测试连接')).toBeDisabled();
 
-    fireEvent.change(input, { target: { value: 'sk-first-key' } });
+    fireEvent.input(input, { target: { value: 'sk-first-key' } });
     saveLLM();
 
     await waitFor(() => expect(screen.getByText('测试连接')).not.toBeDisabled());
@@ -76,8 +76,9 @@ describe('SettingsModal translation service', () => {
     const patches = stubFetch(true);
     render(<SettingsModal onClose={vi.fn()} />);
 
-    const model = await screen.findByPlaceholderText('deepseek-chat');
-    fireEvent.change(model, { target: { value: 'kimi-k2' } });
+    await waitFor(() => expect(screen.getByText('测试连接')).not.toBeDisabled());
+    const model = screen.getByPlaceholderText('deepseek-chat');
+    fireEvent.input(model, { target: { value: 'kimi-k2' } });
     saveLLM();
 
     await waitFor(() => expect(llmPatches(patches)).toHaveLength(1));
@@ -90,7 +91,7 @@ describe('SettingsModal translation service', () => {
     render(<SettingsModal onClose={vi.fn()} />);
 
     fireEvent.click(await screen.findByText('更改'));
-    fireEvent.change(screen.getByPlaceholderText('sk-…'), { target: { value: 'sk-second' } });
+    fireEvent.input(screen.getByPlaceholderText('sk-…'), { target: { value: 'sk-second' } });
     saveLLM();
 
     await waitFor(() => expect(llmPatches(patches)).toHaveLength(1));
@@ -104,7 +105,7 @@ describe('SettingsModal translation service', () => {
     render(<SettingsModal onClose={vi.fn()} />);
 
     await waitFor(() => expect(screen.getByText('测试连接')).not.toBeDisabled());
-    fireEvent.change(screen.getByPlaceholderText('deepseek-chat'), {
+    fireEvent.input(screen.getByPlaceholderText('deepseek-chat'), {
       target: { value: 'kimi-k2' },
     });
     expect(screen.getByText('测试连接')).toBeDisabled();
@@ -127,8 +128,8 @@ describe('SettingsModal translation switch', () => {
     stubFetch(true);
     render(<SettingsModal onClose={vi.fn()} />);
 
-    const box = await screen.findByLabelText('翻译文章标题');
-    expect(box).not.toBeDisabled();
+    const box = screen.getByLabelText('翻译文章标题');
+    await waitFor(() => expect(box).not.toBeDisabled());
     expect(box).toBeChecked();
   });
 
@@ -136,7 +137,9 @@ describe('SettingsModal translation switch', () => {
     const patches = stubFetch(true);
     render(<SettingsModal onClose={vi.fn()} />);
 
-    fireEvent.click(await screen.findByLabelText('翻译文章标题'));
+    const box = screen.getByLabelText('翻译文章标题');
+    await waitFor(() => expect(box).not.toBeDisabled());
+    fireEvent.click(box);
     saveLLM();
 
     await waitFor(() => expect(llmPatches(patches)).toHaveLength(1));

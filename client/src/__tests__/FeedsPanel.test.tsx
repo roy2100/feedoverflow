@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from './testUtils';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import FeedsPanel from '../components/FeedsPanel';
@@ -110,7 +110,7 @@ describe('FeedsPanel edit', () => {
   it('sends the new address alone when only it changed', async () => {
     const { onUpdate } = openEditor();
 
-    fireEvent.change(screen.getByPlaceholderText('订阅地址'), {
+    fireEvent.input(screen.getByPlaceholderText('订阅地址'), {
       target: { value: 'rsshub://hn/best' },
     });
     fireEvent.click(screen.getByTitle('保存'));
@@ -124,7 +124,7 @@ describe('FeedsPanel edit', () => {
   it('sends the new name alone when only it changed', async () => {
     const { onUpdate } = openEditor();
 
-    fireEvent.change(screen.getByPlaceholderText('名称'), { target: { value: 'Hacker News' } });
+    fireEvent.input(screen.getByPlaceholderText('名称'), { target: { value: 'Hacker News' } });
     fireEvent.click(screen.getByTitle('保存'));
 
     await waitFor(() => expect(onUpdate).toHaveBeenCalled());
@@ -137,7 +137,7 @@ describe('FeedsPanel edit', () => {
     const onUpdate = vi.fn().mockRejectedValue(new Error('无法解析该 Feed，请检查 URL 是否正确'));
     openEditor({ onUpdate });
 
-    fireEvent.change(screen.getByPlaceholderText('订阅地址'), {
+    fireEvent.input(screen.getByPlaceholderText('订阅地址'), {
       target: { value: 'https://typo.example/rss' },
     });
     fireEvent.click(screen.getByTitle('保存'));
@@ -367,7 +367,7 @@ describe('FeedsPanel archive', () => {
     // Edit on the archived feed locks the URL field but still allows renaming.
     fireEvent.click(screen.getAllByTitle('编辑')[1]);
     expect(screen.getByPlaceholderText('订阅地址')).toBeDisabled();
-    fireEvent.change(screen.getByPlaceholderText('名称'), { target: { value: 'Frozen v2' } });
+    fireEvent.input(screen.getByPlaceholderText('名称'), { target: { value: 'Frozen v2' } });
     fireEvent.click(screen.getByTitle('保存'));
     await waitFor(() => expect(onUpdate).toHaveBeenCalledWith('2', { name: 'Frozen v2' }));
 

@@ -1,8 +1,10 @@
+import type { Context } from 'underreact';
+
 import { useAudio } from '../AudioContext';
 import ArchivedBanner from '../components/ArchivedBanner';
 import ArticleList from '../components/ArticleList';
 import TrendChart from '../components/TrendChart';
-import { useStore } from '../store';
+import { store } from '../store';
 import type { Article, MobilePage } from '../types';
 import { emptyTextOf, searchTabOf, viewTitle } from '../viewTitle';
 
@@ -10,23 +12,11 @@ interface ListPageProps {
   onNavigate: (page: MobilePage) => void;
 }
 
-export default function ListPage({ onNavigate }: ListPageProps) {
-  const {
-    articles,
-    selectedView,
-    selectedArticle,
-    loadingArticles,
-    selectArticle,
-    loadArticles,
-    listMode,
-    setListMode,
-    setSearchTab,
-    updateFeed,
-  } = useStore();
-  const { currentEpisode, isPlaying, isBuffering, onPlay } = useAudio();
+export default function ListPage({ onNavigate }: ListPageProps, ctx: Context) {
+  const { currentEpisode, isPlaying, isBuffering, onPlay } = useAudio(ctx);
 
   const handleSelectArticle = (article: Article) => {
-    selectArticle(article);
+    store.selectArticle(article);
     onNavigate('article');
   };
 
@@ -34,32 +24,35 @@ export default function ListPage({ onNavigate }: ListPageProps) {
     <ArticleList
       isMobile
       onBack={() => onNavigate('feeds')}
-      articles={articles}
-      selectedArticle={selectedArticle}
+      articles={store.articles}
+      selectedArticle={store.selectedArticle}
       onSelectArticle={handleSelectArticle}
-      loading={loadingArticles}
-      viewTitle={viewTitle(selectedView)}
-      onRefresh={() => loadArticles(selectedView)}
+      loading={store.loadingArticles}
+      viewTitle={() => viewTitle(store.selectedView.get())}
+      onRefresh={() => store.loadArticles(store.selectedView.peek())}
       onPlay={onPlay}
       currentEpisode={currentEpisode}
       isPlaying={isPlaying}
       isBuffering={isBuffering}
-      hideFeedName={selectedView.type === 'feed'}
-      showModeToggle={selectedView.type === 'all' || selectedView.type === 'today'}
-      listMode={listMode}
-      onSetListMode={setListMode}
-      searchTab={searchTabOf(selectedView)}
-      onSetSearchTab={setSearchTab}
-      topSlot={
-        selectedView.type === 'trend' ? (
-          <TrendChart />
-        ) : selectedView.type === 'feed' && selectedView.feed?.archived ? (
-          <ArchivedBanner
-            onUnarchive={() => updateFeed(selectedView.feed!.id, { archived: false })}
-          />
-        ) : undefined
-      }
-      emptyText={emptyTextOf(selectedView)}
+      hideFeedName={() => store.selectedView.get().type === 'feed'}
+      showModeToggle={() => {
+        const t = store.selectedView.get().type;
+        return t === 'all' || t === 'today';
+      }}
+      listMode={store.listMode}
+      onSetListMode={store.setListMode}
+      searchTab={() => searchTabOf(store.selectedView.get())}
+      onSetSearchTab={store.setSearchTab}
+      topSlot={() => {
+        const view = store.selectedView.get();
+        if (view.type === 'trend') return <TrendChart />;
+        if (view.type === 'feed' && view.feed?.archived) {
+          const feedId = view.feed.id;
+          return <ArchivedBanner onUnarchive={() => store.updateFeed(feedId, { archived: false })} />;
+        }
+        return null;
+      }}
+      emptyText={() => emptyTextOf(store.selectedView.get())}
     />
   );
 }

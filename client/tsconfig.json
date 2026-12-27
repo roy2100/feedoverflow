@@ -6,7 +6,20 @@
     "module": "ESNext",
     "moduleResolution": "bundler",
     "jsx": "react-jsx",
+    "jsxImportSource": "underreact",
     "skipLibCheck": true,
+    "paths": {
+      "underreact/x/context": ["./src/vendor/underreact/x/context.ts"],
+      "underreact/x/testing": ["./src/vendor/underreact/x/testing.ts"],
+      "underreact/x/icon": ["./src/vendor/underreact/x/icon/lucide.ts"],
+      "underreact/x/ui/portal": ["./src/vendor/underreact/x/ui/portal.ts"],
+      "underreact/x/ui/dialog": ["./src/vendor/underreact/x/ui/dialog.ts"],
+      "underreact/x/ui/tabs": ["./src/vendor/underreact/x/ui/tabs.ts"],
+      "underreact/x/ui/select": ["./src/vendor/underreact/x/ui/select.ts"],
+      "underreact/jsx-runtime": ["./src/vendor/underreact/src/jsx-runtime.ts"],
+      "underreact/jsx-dev-runtime": ["./src/vendor/underreact/src/jsx-dev-runtime.ts"],
+      "underreact": ["./src/vendor/underreact/src/index.ts"]
+    },
 
     "allowImportingTsExtensions": true,
     "verbatimModuleSyntax": true,

@@ -1,27 +1,37 @@
-import { Upload, CheckCircle, AlertCircle } from 'lucide-react';
-import { useState, useEffect, useRef, forwardRef } from 'react';
+import { AlertCircle, CheckCircle, Upload } from 'lucide';
+import {
+  computed,
+  read,
+  signal,
+  type ChildValue,
+  type Context,
+  type MaybeReactive,
+} from 'underreact';
+import { Icon } from 'underreact/x/icon';
 
 import type { Feed } from '../types';
 
 interface AddFeedPanelProps {
   /** Pre-filled feed URL (e.g. from Android share intent). */
-  initialUrl?: string;
+  initialUrl?: MaybeReactive<string | undefined>;
   onAdd: (input: { url: string }) => Promise<void>;
   onImport: (newFeeds: Feed[]) => void;
   /** Finished or cancelled — the shell decides whether that means back or close. */
   onDone: () => void;
 }
 
-// A sub-view of ManageModal's 订阅源 tab, not a modal of its own. Its own strip is
-// two *ways to add one thing*; the shell's tab bar is two *things* — they are
-// different axes, so they never share a row. The shell swaps its tabs for a title
-// while this is open, which keeps exactly one strip on screen.
-export default function AddFeedPanel({ initialUrl, onAdd, onImport, onDone }: AddFeedPanelProps) {
-  const [tab, setTab] = useState<'manual' | 'opml'>('manual');
+export default function AddFeedPanel(
+  { initialUrl, onAdd, onImport, onDone }: AddFeedPanelProps,
+  ctx: Context,
+) {
+  const tab = signal<'manual' | 'opml'>('manual');
 
-  useEffect(() => {
-    if (initialUrl !== undefined) setTab('manual');
-  }, [initialUrl]);
+  ctx.watch(
+    () => read(initialUrl),
+    (url) => {
+      if (url !== undefined) tab.set('manual');
+    },
+  );
 
   return (
     <div style={{ overflowY: 'auto', flex: 1 }}>
@@ -29,11 +39,11 @@ export default function AddFeedPanel({ initialUrl, onAdd, onImport, onDone }: Ad
         <div
           style={{
             display: 'inline-flex',
-            gap: 2,
+            gap: '2px',
             background: 'var(--bg-panel)',
             border: '1px solid var(--border-light)',
             borderRadius: 'var(--radius-md)',
-            padding: 2,
+            padding: '2px',
           }}
         >
           {(
@@ -43,19 +53,21 @@ export default function AddFeedPanel({ initialUrl, onAdd, onImport, onDone }: Ad
             ] as const
           ).map(([key, label]) => (
             <button
-              key={key}
-              onClick={() => setTab(key)}
-              style={{
-                padding: '4px 12px',
-                borderRadius: 'var(--radius-sm)',
-                fontSize: 'var(--text-md)',
-                fontWeight: 'var(--weight-medium)',
-                background: tab === key ? 'var(--bg-reader)' : 'transparent',
-                color: tab === key ? 'var(--text-primary)' : 'var(--text-tertiary)',
-                border: tab === key ? '1px solid var(--border)' : '1px solid transparent',
-                cursor: 'pointer',
-                boxShadow: tab === key ? '0 1px 3px rgba(0,0,0,0.07)' : 'none',
-                transition: 'all 0.15s',
+              onClick={() => tab.set(key)}
+              style={() => {
+                const active = tab.get() === key;
+                return {
+                  padding: '4px 12px',
+                  borderRadius: 'var(--radius-sm)',
+                  fontSize: 'var(--text-md)',
+                  fontWeight: 'var(--weight-medium)',
+                  background: active ? 'var(--bg-reader)' : 'transparent',
+                  color: active ? 'var(--text-primary)' : 'var(--text-tertiary)',
+                  border: active ? '1px solid var(--border)' : '1px solid transparent',
+                  cursor: 'pointer',
+                  boxShadow: active ? '0 1px 3px rgba(0,0,0,0.07)' : 'none',
+                  transition: 'all 0.15s',
+                };
               }}
             >
               {label}
@@ -64,62 +76,70 @@ export default function AddFeedPanel({ initialUrl, onAdd, onImport, onDone }: Ad
         </div>
       </div>
 
-      {tab === 'manual' ? (
-        <ManualTab initialUrl={initialUrl} onAdd={onAdd} onDone={onDone} />
-      ) : (
-        <OpmlTab onImport={onImport} onDone={onDone} />
-      )}
+      {() =>
+        tab.get() === 'manual' ? (
+          <ManualTab initialUrl={initialUrl} onAdd={onAdd} onDone={onDone} />
+        ) : (
+          <OpmlTab onImport={onImport} onDone={onDone} />
+        )
+      }
     </div>
   );
 }
 
 // ── Manual Tab ────────────────────────────────────────────────────────────────
 interface ManualTabProps {
-  initialUrl?: string;
+  initialUrl?: MaybeReactive<string | undefined>;
   onAdd: (input: { url: string }) => Promise<void>;
   onDone: () => void;
 }
 
-function ManualTab({ initialUrl, onAdd, onDone }: ManualTabProps) {
-  const [url, setUrl] = useState(initialUrl ?? '');
-  const [adding, setAdding] = useState(false);
-  const [error, setError] = useState('');
-  const [rsshubBase, setRsshubBase] = useState('http://localhost:1200');
-  const urlRef = useRef<HTMLInputElement>(null);
+function ManualTab({ initialUrl, onAdd, onDone }: ManualTabProps, ctx: Context) {
+  const initUrl = read(initialUrl) ?? '';
+  const url = signal(initUrl);
+  const adding = signal(false);
+  const error = signal('');
+  const rsshubBase = signal('http://localhost:1200');
+  let urlEl: HTMLInputElement | null = null;
 
-  useEffect(() => {
-    if (initialUrl !== undefined) setUrl(initialUrl);
-  }, [initialUrl]);
+  ctx.watch(
+    () => read(initialUrl),
+    (next) => {
+      if (next !== undefined) url.set(next);
+    },
+  );
 
-  useEffect(() => {
-    urlRef.current?.focus();
-  }, []);
-  useEffect(() => {
-    fetch('/api/settings')
-      .then((r) => r.json())
-      .then((s) => {
-        if (s.rsshub_base_url) setRsshubBase(s.rsshub_base_url);
-      })
-      .catch(() => {});
-  }, []);
+  ctx.onMount(() => {
+    urlEl?.focus();
+  });
 
-  const isRsshub = url.trim().startsWith('rsshub://');
-  const resolvedPreview = isRsshub
-    ? rsshubBase.replace(/\/$/, '') + '/' + url.trim().slice('rsshub://'.length)
-    : null;
+  fetch('/api/settings')
+    .then((r) => r.json())
+    .then((s) => {
+      if (!ctx.signal.aborted && s.rsshub_base_url) rsshubBase.set(s.rsshub_base_url);
+    })
+    .catch(() => {});
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const isRsshub = computed(() => url.get().trim().startsWith('rsshub://'));
+  const resolvedPreview = computed(() =>
+    isRsshub.get()
+      ? rsshubBase.get().replace(/\/$/, '') + '/' + url.get().trim().slice('rsshub://'.length)
+      : null,
+  );
+
+  const handleSubmit = async (e: SubmitEvent) => {
     e.preventDefault();
-    if (!url.trim()) return;
-    setAdding(true);
-    setError('');
+    const val = url.peek().trim();
+    if (!val) return;
+    adding.set(true);
+    error.set('');
     try {
-      await onAdd({ url: url.trim() });
+      await onAdd({ url: val });
       onDone();
     } catch (err) {
-      setError((err as Error).message || '添加失败，请检查 URL 是否正确');
+      error.set((err as Error).message || '添加失败，请检查 URL 是否正确');
     } finally {
-      setAdding(false);
+      adding.set(false);
     }
   };
 
@@ -127,63 +147,67 @@ function ManualTab({ initialUrl, onAdd, onDone }: ManualTabProps) {
     <form onSubmit={handleSubmit}>
       <div style={{ padding: '16px 20px 20px' }}>
         <Field
-          ref={urlRef}
+          inputRef={(el) => (urlEl = el)}
           label="订阅地址"
           placeholder="https://example.com/feed.xml 或 rsshub://路由/路径"
           value={url}
-          onChange={setUrl}
+          onChange={(v) => url.set(v)}
           required
         />
-        {resolvedPreview && (
-          <p
-            style={{
-              fontSize: 'var(--text-sm)',
-              color: 'var(--text-tertiary)',
-              marginTop: -8,
-              marginBottom: 4,
-              lineHeight: 1.5,
-            }}
-          >
-            →{' '}
-            <span style={{ color: 'var(--accent)', fontFamily: 'monospace' }}>
-              {resolvedPreview}
-            </span>
-          </p>
-        )}
-        {!isRsshub && !error && (
-          <p
-            style={{
-              fontSize: 'var(--text-sm)',
-              color: 'var(--text-tertiary)',
-              marginTop: -8,
-              marginBottom: 4,
-            }}
-          >
-            支持{' '}
-            <code style={{ fontFamily: 'monospace', color: 'var(--text-secondary)' }}>
-              rsshub://路由/路径
-            </code>{' '}
-            短路由格式
-          </p>
-        )}
-        {error && (
-          <p style={{ fontSize: 'var(--text-sm)', color: 'var(--red)', marginBottom: 4 }}>
-            {error}
-          </p>
-        )}
+        {() => {
+          const preview = resolvedPreview.get();
+          return preview ? (
+            <p
+              style={{
+                fontSize: 'var(--text-sm)',
+                color: 'var(--text-tertiary)',
+                marginTop: '-8px',
+                marginBottom: '4px',
+                lineHeight: 1.5,
+              }}
+            >
+              → <span style={{ color: 'var(--accent)', fontFamily: 'monospace' }}>{preview}</span>
+            </p>
+          ) : null;
+        }}
+        {() =>
+          !isRsshub.get() && !error.get() ? (
+            <p
+              style={{
+                fontSize: 'var(--text-sm)',
+                color: 'var(--text-tertiary)',
+                marginTop: '-8px',
+                marginBottom: '4px',
+              }}
+            >
+              支持{' '}
+              <code style={{ fontFamily: 'monospace', color: 'var(--text-secondary)' }}>
+                rsshub://路由/路径
+              </code>{' '}
+              短路由格式
+            </p>
+          ) : null
+        }
+        {() =>
+          error.get() ? (
+            <p style={{ fontSize: 'var(--text-sm)', color: 'var(--red)', marginBottom: '4px' }}>
+              {error}
+            </p>
+          ) : null
+        }
       </div>
       <div
         style={{
           display: 'flex',
-          gap: 8,
+          gap: '8px',
           justifyContent: 'flex-end',
           padding: '14px 20px',
           borderTop: '1px solid var(--border-light)',
         }}
       >
         <GhostBtn onClick={onDone}>取消</GhostBtn>
-        <PrimaryBtn type="submit" disabled={adding || !url.trim()}>
-          {adding ? '解析中…' : '添加'}
+        <PrimaryBtn type="submit" disabled={() => adding.get() || !url.get().trim()}>
+          {() => (adding.get() ? '解析中…' : '添加')}
         </PrimaryBtn>
       </div>
     </form>
@@ -202,16 +226,16 @@ interface ImportResult {
   feeds: Feed[];
 }
 
-function OpmlTab({ onImport, onDone }: OpmlTabProps) {
-  const [phase, setPhase] = useState<'idle' | 'importing' | 'done' | 'error'>('idle');
-  const [dragOver, setDragOver] = useState(false);
-  const [result, setResult] = useState<ImportResult | null>(null);
-  const [errMsg, setErrMsg] = useState('');
-  const inputRef = useRef<HTMLInputElement>(null);
+function OpmlTab({ onImport, onDone }: OpmlTabProps, _ctx: Context) {
+  const phase = signal<'idle' | 'importing' | 'done' | 'error'>('idle');
+  const dragOver = signal(false);
+  const result = signal<ImportResult | null>(null);
+  const errMsg = signal('');
+  let inputEl: HTMLInputElement | null = null;
 
   const processFile = async (file: File) => {
     if (!file) return;
-    setPhase('importing');
+    phase.set('importing');
     try {
       const text = await file.text();
       const r = await fetch('/api/feeds/import-opml', {
@@ -221,160 +245,220 @@ function OpmlTab({ onImport, onDone }: OpmlTabProps) {
       });
       const data = await r.json();
       if (!r.ok) throw new Error(data.error || 'Import failed');
-      setResult(data);
-      setPhase('done');
+      result.set(data);
+      phase.set('done');
       onImport(data.feeds);
     } catch (err) {
-      setErrMsg((err as Error).message);
-      setPhase('error');
+      errMsg.set((err as Error).message);
+      phase.set('error');
     }
   };
 
-  const onDrop = (e: React.DragEvent) => {
+  const onDrop = (e: DragEvent) => {
     e.preventDefault();
-    setDragOver(false);
-    const file = e.dataTransfer.files[0];
-    if (file) processFile(file);
+    dragOver.set(false);
+    const file = e.dataTransfer?.files[0];
+    if (file) void processFile(file);
   };
 
   return (
     <div style={{ padding: '20px 20px 20px' }}>
-      {phase === 'idle' || phase === 'importing' ? (
-        <>
-          <div
-            onDragOver={(e) => {
-              e.preventDefault();
-              setDragOver(true);
-            }}
-            onDragLeave={() => setDragOver(false)}
-            onDrop={onDrop}
-            onClick={() => phase === 'idle' && inputRef.current?.click()}
-            style={{
-              border: `2px dashed ${dragOver ? 'var(--accent)' : 'var(--border)'}`,
-              borderRadius: 'var(--radius-lg)',
-              padding: '32px 20px',
-              textAlign: 'center',
-              cursor: phase === 'importing' ? 'default' : 'pointer',
-              background: dragOver ? 'rgba(43,92,92,0.04)' : 'var(--bg)',
-              transition: 'border-color 0.15s, background 0.15s',
-              marginBottom: 16,
-            }}
-          >
-            {phase === 'importing' ? (
-              <>
-                <span
-                  style={{
-                    width: 28,
-                    height: 28,
-                    border: '2px solid var(--border)',
-                    borderTopColor: 'var(--accent)',
-                    borderRadius: '50%',
-                    display: 'inline-block',
-                    animation: 'spin 0.8s linear infinite',
-                    marginBottom: 10,
-                  }}
-                />
-                <p
-                  style={{ fontSize: 'var(--text-md)', color: 'var(--text-secondary)', margin: 0 }}
-                >
-                  解析中…
-                </p>
-              </>
-            ) : (
-              <>
-                <Upload
-                  size={28}
-                  style={{
-                    color: dragOver ? 'var(--accent)' : 'var(--text-tertiary)',
-                    marginBottom: 10,
-                  }}
-                />
-                <p
-                  style={{
-                    fontSize: 'var(--text-md)',
-                    color: 'var(--text-primary)',
-                    margin: '0 0 4px',
-                    fontWeight: 'var(--weight-medium)',
-                  }}
-                >
-                  拖拽 OPML 文件至此
-                </p>
+      {() => {
+        const curPhase = phase.get();
+        if (curPhase === 'idle' || curPhase === 'importing') {
+          return (
+            <>
+              <div
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  dragOver.set(true);
+                }}
+                onDragLeave={() => dragOver.set(false)}
+                onDrop={onDrop}
+                onClick={() => phase.peek() === 'idle' && inputEl?.click()}
+                style={() => ({
+                  border: `2px dashed ${dragOver.get() ? 'var(--accent)' : 'var(--border)'}`,
+                  borderRadius: 'var(--radius-lg)',
+                  padding: '32px 20px',
+                  textAlign: 'center',
+                  cursor: phase.get() === 'importing' ? 'default' : 'pointer',
+                  background: dragOver.get() ? 'rgba(43,92,92,0.04)' : 'var(--bg)',
+                  transition: 'border-color 0.15s, background 0.15s',
+                  marginBottom: '16px',
+                })}
+              >
+                {curPhase === 'importing' ? (
+                  <>
+                    <span
+                      style={{
+                        width: '28px',
+                        height: '28px',
+                        border: '2px solid var(--border)',
+                        borderTopColor: 'var(--accent)',
+                        borderRadius: '50%',
+                        display: 'inline-block',
+                        animation: 'spin 0.8s linear infinite',
+                        marginBottom: '10px',
+                      }}
+                    />
+                    <p
+                      style={{
+                        fontSize: 'var(--text-md)',
+                        color: 'var(--text-secondary)',
+                        margin: 0,
+                      }}
+                    >
+                      解析中…
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <Icon
+                      icon={Upload}
+                      size={28}
+                      style={() => ({
+                        color: dragOver.get() ? 'var(--accent)' : 'var(--text-tertiary)',
+                        marginBottom: '10px',
+                      })}
+                    />
+                    <p
+                      style={{
+                        fontSize: 'var(--text-md)',
+                        color: 'var(--text-primary)',
+                        margin: '0 0 4px',
+                        fontWeight: 'var(--weight-medium)',
+                      }}
+                    >
+                      拖拽 OPML 文件至此
+                    </p>
+                    <p
+                      style={{
+                        fontSize: 'var(--text-sm)',
+                        color: 'var(--text-tertiary)',
+                        margin: '0 0 14px',
+                      }}
+                    >
+                      支持 .opml 和 .xml 格式
+                    </p>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        inputEl?.click();
+                      }}
+                      style={{
+                        fontSize: 'var(--text-md)',
+                        color: 'var(--accent)',
+                        padding: '6px 14px',
+                        border: '1px solid var(--accent)',
+                        borderRadius: 'var(--radius-sm)',
+                        cursor: 'pointer',
+                        background: 'none',
+                        fontWeight: 'var(--weight-medium)',
+                      }}
+                    >
+                      选择文件
+                    </button>
+                  </>
+                )}
+              </div>
+              <input
+                ref={(el) => (inputEl = el as HTMLInputElement | null)}
+                type="file"
+                accept=".opml,.xml"
+                style={{ display: 'none' }}
+                onChange={(e) => {
+                  const input = e.currentTarget as HTMLInputElement;
+                  const f = input.files?.[0];
+                  if (f) void processFile(f);
+                  input.value = '';
+                }}
+              />
+              <p
+                style={{
+                  fontSize: 'var(--text-sm)',
+                  color: 'var(--text-tertiary)',
+                  margin: 0,
+                  lineHeight: 1.6,
+                }}
+              >
+                OPML 是订阅源的通用导出格式，可从 Feedly、Reeder、NetNewsWire 等应用导出。
+              </p>
+            </>
+          );
+        }
+
+        if (curPhase === 'done') {
+          const res = result.get();
+          return (
+            <div style={{ textAlign: 'center', padding: '12px 0 8px' }}>
+              <Icon
+                icon={CheckCircle}
+                size={36}
+                style={{ color: 'var(--accent)', marginBottom: '12px' }}
+              />
+              <p
+                style={{
+                  fontSize: 'var(--text-xl)',
+                  fontWeight: 'var(--weight-semibold)',
+                  color: 'var(--text-primary)',
+                  margin: '0 0 6px',
+                }}
+              >
+                导入完成
+              </p>
+              <p
+                style={{
+                  fontSize: 'var(--text-md)',
+                  color: 'var(--text-secondary)',
+                  margin: '0 0 4px',
+                }}
+              >
+                成功导入 <strong>{res?.imported}</strong> 个订阅源
+              </p>
+              {res && res.skipped > 0 && (
                 <p
                   style={{
                     fontSize: 'var(--text-sm)',
                     color: 'var(--text-tertiary)',
-                    margin: '0 0 14px',
+                    margin: '0 0 20px',
                   }}
                 >
-                  支持 .opml 和 .xml 格式
+                  跳过 {res.skipped} 个重复项
                 </p>
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    inputRef.current?.click();
-                  }}
-                  style={{
-                    fontSize: 'var(--text-md)',
-                    color: 'var(--accent)',
-                    padding: '6px 14px',
-                    border: '1px solid var(--accent)',
-                    borderRadius: 'var(--radius-sm)',
-                    cursor: 'pointer',
-                    background: 'none',
-                    fontWeight: 'var(--weight-medium)',
+              )}
+              <div style={{ display: 'flex', gap: '8px', justifyContent: 'center', marginTop: '20px' }}>
+                <GhostBtn
+                  onClick={() => {
+                    phase.set('idle');
+                    result.set(null);
                   }}
                 >
-                  选择文件
-                </button>
-              </>
-            )}
-          </div>
-          <input
-            ref={inputRef}
-            type="file"
-            accept=".opml,.xml"
-            style={{ display: 'none' }}
-            onChange={(e) => {
-              const f = e.target.files?.[0];
-              if (f) processFile(f);
-              e.target.value = '';
-            }}
-          />
-          <p
-            style={{
-              fontSize: 'var(--text-sm)',
-              color: 'var(--text-tertiary)',
-              margin: 0,
-              lineHeight: 1.6,
-            }}
-          >
-            OPML 是订阅源的通用导出格式，可从 Feedly、Reeder、NetNewsWire 等应用导出。
-          </p>
-        </>
-      ) : phase === 'done' ? (
-        <div style={{ textAlign: 'center', padding: '12px 0 8px' }}>
-          <CheckCircle size={36} style={{ color: 'var(--accent)', marginBottom: 12 }} />
-          <p
-            style={{
-              fontSize: 'var(--text-xl)',
-              fontWeight: 'var(--weight-semibold)',
-              color: 'var(--text-primary)',
-              margin: '0 0 6px',
-            }}
-          >
-            导入完成
-          </p>
-          <p
-            style={{
-              fontSize: 'var(--text-md)',
-              color: 'var(--text-secondary)',
-              margin: '0 0 4px',
-            }}
-          >
-            成功导入 <strong>{result?.imported}</strong> 个订阅源
-          </p>
-          {result && result.skipped > 0 && (
+                  再次导入
+                </GhostBtn>
+                <PrimaryBtn onClick={onDone}>完成</PrimaryBtn>
+              </div>
+            </div>
+          );
+        }
+
+        return (
+          <div style={{ textAlign: 'center', padding: '12px 0 8px' }}>
+            <Icon
+              icon={AlertCircle}
+              size={36}
+              style={{ color: 'var(--red)', marginBottom: '12px' }}
+            />
+            <p
+              style={{
+                fontSize: 'var(--text-xl)',
+                fontWeight: 'var(--weight-semibold)',
+                color: 'var(--text-primary)',
+                margin: '0 0 6px',
+              }}
+            >
+              解析失败
+            </p>
             <p
               style={{
                 fontSize: 'var(--text-sm)',
@@ -382,89 +466,56 @@ function OpmlTab({ onImport, onDone }: OpmlTabProps) {
                 margin: '0 0 20px',
               }}
             >
-              跳过 {result.skipped} 个重复项
+              {errMsg}
             </p>
-          )}
-          <div style={{ display: 'flex', gap: 8, justifyContent: 'center', marginTop: 20 }}>
             <GhostBtn
               onClick={() => {
-                setPhase('idle');
-                setResult(null);
+                phase.set('idle');
+                errMsg.set('');
               }}
             >
-              再次导入
+              重试
             </GhostBtn>
-            <PrimaryBtn onClick={onDone}>完成</PrimaryBtn>
           </div>
-        </div>
-      ) : (
-        <div style={{ textAlign: 'center', padding: '12px 0 8px' }}>
-          <AlertCircle size={36} style={{ color: 'var(--red)', marginBottom: 12 }} />
-          <p
-            style={{
-              fontSize: 'var(--text-xl)',
-              fontWeight: 'var(--weight-semibold)',
-              color: 'var(--text-primary)',
-              margin: '0 0 6px',
-            }}
-          >
-            解析失败
-          </p>
-          <p
-            style={{
-              fontSize: 'var(--text-sm)',
-              color: 'var(--text-tertiary)',
-              margin: '0 0 20px',
-            }}
-          >
-            {errMsg}
-          </p>
-          <GhostBtn
-            onClick={() => {
-              setPhase('idle');
-              setErrMsg('');
-            }}
-          >
-            重试
-          </GhostBtn>
-        </div>
-      )}
+        );
+      }}
     </div>
   );
 }
 
 // ── Shared UI ─────────────────────────────────────────────────────────────────
 interface FieldProps {
+  inputRef?: (el: HTMLInputElement | null) => void;
   label: string;
   placeholder: string;
-  value: string;
+  value: MaybeReactive<string>;
   onChange: (value: string) => void;
   required?: boolean;
 }
 
-const Field = forwardRef<HTMLInputElement, FieldProps>(function Field(
-  { label, placeholder, value, onChange, required },
-  ref,
+function Field(
+  { inputRef, label, placeholder, value, onChange, required }: FieldProps,
+  _ctx: Context,
 ) {
   return (
-    <div style={{ marginBottom: 14 }}>
+    <div style={{ marginBottom: '14px' }}>
       <label
         style={{
           display: 'block',
           fontSize: 'var(--text-sm)',
           fontWeight: 'var(--weight-medium)',
           color: 'var(--text-secondary)',
-          marginBottom: 4,
+          marginBottom: '4px',
         }}
       >
         {label}
-        {required && <span style={{ color: 'var(--accent)', marginLeft: 2 }}>*</span>}
+        {required && <span style={{ color: 'var(--accent)', marginLeft: '2px' }}>*</span>}
       </label>
       <input
-        ref={ref}
+        ref={(el) => inputRef?.(el as HTMLInputElement | null)}
         type="text"
         value={value}
-        onChange={(e) => onChange(e.target.value)}
+        onInput={(e) => onChange((e.currentTarget as HTMLInputElement).value)}
         placeholder={placeholder}
         required={required}
         style={{
@@ -479,16 +530,16 @@ const Field = forwardRef<HTMLInputElement, FieldProps>(function Field(
           transition: 'border-color 0.15s',
           boxSizing: 'border-box',
         }}
-        onFocus={(e) => (e.target.style.borderColor = 'var(--accent)')}
-        onBlur={(e) => (e.target.style.borderColor = 'var(--border)')}
+        onFocus={(e) => ((e.currentTarget as HTMLInputElement).style.borderColor = 'var(--accent)')}
+        onBlur={(e) => ((e.currentTarget as HTMLInputElement).style.borderColor = 'var(--border)')}
       />
     </div>
   );
-});
+}
 
 interface GhostBtnProps {
   onClick?: () => void;
-  children: React.ReactNode;
+  children?: ChildValue;
 }
 
 function GhostBtn({ onClick, children }: GhostBtnProps) {
@@ -518,8 +569,8 @@ function GhostBtn({ onClick, children }: GhostBtnProps) {
 interface PrimaryBtnProps {
   onClick?: () => void;
   type?: 'button' | 'submit';
-  disabled?: boolean;
-  children: React.ReactNode;
+  disabled?: MaybeReactive<boolean>;
+  children?: ChildValue;
 }
 
 function PrimaryBtn({ onClick, type = 'button', disabled, children }: PrimaryBtnProps) {
@@ -527,19 +578,22 @@ function PrimaryBtn({ onClick, type = 'button', disabled, children }: PrimaryBtn
     <button
       type={type}
       onClick={onClick}
-      disabled={disabled}
-      style={{
-        padding: '8px 20px',
-        borderRadius: 'var(--radius-md)',
-        fontSize: 'var(--text-md)',
-        fontWeight: 'var(--weight-medium)',
-        background: disabled ? 'var(--bg-selected)' : 'var(--accent)',
-        color: disabled ? 'var(--text-tertiary)' : '#fff',
-        border: 'none',
-        cursor: disabled ? 'default' : 'pointer',
-        opacity: disabled ? 0.7 : 1,
-        transition: 'background 0.15s',
-        fontFamily: 'inherit',
+      disabled={() => Boolean(read(disabled))}
+      style={() => {
+        const isDisabled = Boolean(read(disabled));
+        return {
+          padding: '8px 20px',
+          borderRadius: 'var(--radius-md)',
+          fontSize: 'var(--text-md)',
+          fontWeight: 'var(--weight-medium)',
+          background: isDisabled ? 'var(--bg-selected)' : 'var(--accent)',
+          color: isDisabled ? 'var(--text-tertiary)' : '#fff',
+          border: 'none',
+          cursor: isDisabled ? 'default' : 'pointer',
+          opacity: isDisabled ? 0.7 : 1,
+          transition: 'background 0.15s',
+          fontFamily: 'inherit',
+        };
       }}
     >
       {children}

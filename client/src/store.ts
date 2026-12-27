@@ -1,4 +1,4 @@
-import { create } from 'zustand';
+import { batch, signal, type Signal } from 'underreact';
 
 import type {
   Article,
@@ -36,7 +36,7 @@ async function apiFetch(url: string, opts?: RequestInit): Promise<Response> {
   return r;
 }
 
-interface StoreState {
+export interface StoreData {
   feeds: Feed[];
   collections: Collection[];
   articles: Article[];
@@ -44,20 +44,15 @@ interface StoreState {
   selectedArticle: Article | null;
   loadingArticles: boolean;
   starredCount: number;
-  // The most recent non-search view — the base whose scope search can restrict to.
   lastListView: View;
-  // Whether scoped search is enabled (desktop toggle). Only effective when lastListView is scopable.
   scopedSearch: boolean;
-  // Ordering for the merged 全部/今日 lists. Only those two views send it to the server.
   listMode: ListMode;
-  // Whether an LLM endpoint is configured (base_url + model + a stored key), which is
-  // all the reader's on-demand AI 摘要 / 翻译正文 need. The global `enabled` switch is
-  // the title worker's intent and does not gate an explicit click.
   llmReady: boolean;
-  setLlmReady: (ready: boolean) => void;
-  // The chart of the active 趋势 view; null while it loads or outside that view.
   trend: TrendData | null;
+}
 
+export interface StoreActions {
+  setLlmReady: (ready: boolean) => void;
   init: () => Promise<void>;
   refreshFeedTimes: () => Promise<void>;
   loadArticles: (view: View) => Promise<void>;
@@ -83,20 +78,74 @@ interface StoreState {
   fetchArticleById: (id: string) => Promise<Article | null>;
 }
 
-export const useStore = create<StoreState>((set, get) => ({
-  feeds: [],
-  collections: [],
-  articles: [],
-  selectedView: { type: 'today' },
-  selectedArticle: null,
-  loadingArticles: false,
-  starredCount: 0,
-  lastListView: { type: 'today' },
-  llmReady: false,
-  setLlmReady: (ready) => set({ llmReady: ready }),
-  trend: null,
-  scopedSearch: false,
-  listMode: localStorage.getItem('list-mode') === 'digest' ? 'digest' : 'latest',
+export type StoreState = StoreData & StoreActions;
+
+const signals: { [K in keyof StoreData]: Signal<StoreData[K]> } = {
+  feeds: signal<Feed[]>([]),
+  collections: signal<Collection[]>([]),
+  articles: signal<Article[]>([]),
+  selectedView: signal<View>({ type: 'today' }),
+  selectedArticle: signal<Article | null>(null),
+  loadingArticles: signal<boolean>(false),
+  starredCount: signal<number>(0),
+  lastListView: signal<View>({ type: 'today' }),
+  scopedSearch: signal<boolean>(false),
+  listMode: signal<ListMode>(localStorage.getItem('list-mode') === 'digest' ? 'digest' : 'latest'),
+  llmReady: signal<boolean>(false),
+  trend: signal<TrendData | null>(null),
+};
+
+function getDataSnapshot(): StoreData {
+  return {
+    feeds: signals.feeds.peek(),
+    collections: signals.collections.peek(),
+    articles: signals.articles.peek(),
+    selectedView: signals.selectedView.peek(),
+    selectedArticle: signals.selectedArticle.peek(),
+    loadingArticles: signals.loadingArticles.peek(),
+    starredCount: signals.starredCount.peek(),
+    lastListView: signals.lastListView.peek(),
+    scopedSearch: signals.scopedSearch.peek(),
+    listMode: signals.listMode.peek(),
+    llmReady: signals.llmReady.peek(),
+    trend: signals.trend.peek(),
+  };
+}
+
+function setData(
+  partial: Partial<StoreData> | ((state: StoreData) => Partial<StoreData>),
+): void {
+  const next = typeof partial === 'function' ? partial(getDataSnapshot()) : partial;
+  batch(() => {
+    if ('feeds' in next && next.feeds !== undefined) signals.feeds.set(next.feeds);
+    if ('collections' in next && next.collections !== undefined) {
+      signals.collections.set(next.collections);
+    }
+    if ('articles' in next && next.articles !== undefined) signals.articles.set(next.articles);
+    if ('selectedView' in next && next.selectedView !== undefined) {
+      signals.selectedView.set(next.selectedView);
+    }
+    if ('selectedArticle' in next) signals.selectedArticle.set(next.selectedArticle ?? null);
+    if ('loadingArticles' in next && next.loadingArticles !== undefined) {
+      signals.loadingArticles.set(next.loadingArticles);
+    }
+    if ('starredCount' in next && next.starredCount !== undefined) {
+      signals.starredCount.set(next.starredCount);
+    }
+    if ('lastListView' in next && next.lastListView !== undefined) {
+      signals.lastListView.set(next.lastListView);
+    }
+    if ('scopedSearch' in next && next.scopedSearch !== undefined) {
+      signals.scopedSearch.set(next.scopedSearch);
+    }
+    if ('listMode' in next && next.listMode !== undefined) signals.listMode.set(next.listMode);
+    if ('llmReady' in next && next.llmReady !== undefined) signals.llmReady.set(next.llmReady);
+    if ('trend' in next) signals.trend.set(next.trend ?? null);
+  });
+}
+
+const actions: StoreActions = {
+  setLlmReady: (ready) => signals.llmReady.set(ready),
 
   init: async () => {
     try {
@@ -105,7 +154,7 @@ export const useStore = create<StoreState>((set, get) => ({
         apiFetch(`${API}/starred/count`).then((r) => r.json()),
         apiFetch(`${API}/collections`).then((r) => r.json()),
       ]);
-      set({
+      setData({
         feeds: feedsData,
         starredCount: starred.count ?? 0,
         collections: Array.isArray(collections) ? collections : [],
@@ -118,7 +167,7 @@ export const useStore = create<StoreState>((set, get) => ({
     apiFetch(`${API}/llm/config`)
       .then((r) => (r.ok ? r.json() : null))
       .then((c) => {
-        if (c) set({ llmReady: !!(c.key_set && c.base_url && c.model) });
+        if (c) signals.llmReady.set(!!(c.key_set && c.base_url && c.model));
       })
       .catch(() => {});
   },
@@ -131,11 +180,9 @@ export const useStore = create<StoreState>((set, get) => ({
       const times = new Map(feeds.map((f) => [f.id, f.latest_article_at]));
       // Only refresh times: an overlapping rename/add/delete must not be undone
       // by the snapshot that was requested when management opened.
-      set((state) => ({
-        feeds: state.feeds.map((f) =>
-          times.has(f.id) ? { ...f, latest_article_at: times.get(f.id) } : f,
-        ),
-      }));
+      signals.feeds.update((prev) =>
+        prev.map((f) => (times.has(f.id) ? { ...f, latest_article_at: times.get(f.id) } : f)),
+      );
     } catch (e) {
       console.error(e);
     }
@@ -145,12 +192,12 @@ export const useStore = create<StoreState>((set, get) => ({
     if (loadAbortController) loadAbortController.abort();
     const controller = new AbortController();
     loadAbortController = controller;
-    set({ loadingArticles: true, articles: [], selectedArticle: null });
+    setData({ loadingArticles: true, articles: [], selectedArticle: null });
     // A bar click reloads only the list: keep the chart when query and range are
     // unchanged, drop it for anything else so a stale chart never sits over new rows.
-    const t = get().trend;
+    const t = signals.trend.peek();
     if (t && !(view.type === 'trend' && t.query === view.query && t.days === view.days)) {
-      set({ trend: null });
+      signals.trend.set(null);
     }
     try {
       const urlMap: Record<string, string> = {
@@ -176,102 +223,97 @@ export const useStore = create<StoreState>((set, get) => ({
         url = urlMap[view.type] ?? `${API}/feeds/${view.feed?.id}/articles`;
         // 全部/今日 honor the latest/digest ordering toggle; other views ignore it.
         if (view.type === 'all' || view.type === 'today') {
-          url += `?mode=${get().listMode}`;
+          url += `?mode=${signals.listMode.peek()}`;
         }
       }
       const data = await apiFetch(url, { signal: controller.signal }).then((r) => r.json());
-      set({ articles: data.articles || [] });
-      if (view.type === 'trend' && Array.isArray(data.buckets)) {
-        set({
-          trend: {
+      batch(() => {
+        signals.articles.set(data.articles || []);
+        if (view.type === 'trend' && Array.isArray(data.buckets)) {
+          signals.trend.set({
             query: view.query ?? '',
             days: view.days ?? 30,
             matched: data.matched ?? 0,
             buckets: data.buckets,
-          },
-        });
-      }
+          });
+        }
+      });
     } catch (e) {
       if ((e as Error).name !== 'AbortError') console.error(e);
     } finally {
-      if (!controller.signal.aborted) set({ loadingArticles: false });
+      if (!controller.signal.aborted) signals.loadingArticles.set(false);
     }
   },
 
   selectView: (view) => {
     // Remember the last real list view so search can scope to it later.
-    if (view.type !== 'search' && view.type !== 'trend') set({ lastListView: view });
-    set({ selectedView: view });
-    get().loadArticles(view);
+    batch(() => {
+      if (view.type !== 'search' && view.type !== 'trend') signals.lastListView.set(view);
+      signals.selectedView.set(view);
+    });
+    actions.loadArticles(view);
   },
 
   search: (query) => {
     const q = query.trim();
     if (!q) {
-      get().selectView(get().lastListView);
+      actions.selectView(signals.lastListView.peek());
       return;
     }
     // A new query typed while on the 趋势 tab stays on it.
-    const cur = get().selectedView;
+    const cur = signals.selectedView.peek();
     if (cur.type === 'trend') {
-      get().selectView({ type: 'trend', query: q, days: cur.days });
+      actions.selectView({ type: 'trend', query: q, days: cur.days });
       return;
     }
-    const scope = get().scopedSearch ? scopeFromView(get().lastListView) : undefined;
-    set({ selectedView: { type: 'search', query: q, scope } });
-    get().loadArticles({ type: 'search', query: q, scope });
+    const scope = signals.scopedSearch.peek() ? scopeFromView(signals.lastListView.peek()) : undefined;
+    const nextView: View = { type: 'search', query: q, scope };
+    signals.selectedView.set(nextView);
+    actions.loadArticles(nextView);
   },
 
   toggleSearchScope: () => {
-    const next = !get().scopedSearch;
-    set({ scopedSearch: next });
+    const next = !signals.scopedSearch.peek();
+    signals.scopedSearch.set(next);
     // Re-run the active search so results update immediately.
-    const view = get().selectedView;
+    const view = signals.selectedView.peek();
     if (view.type === 'search' && (view.query?.trim().length ?? 0) > 0) {
-      get().search(view.query ?? '');
+      actions.search(view.query ?? '');
     }
   },
 
   setSearchTab: (tab) => {
-    const view = get().selectedView;
+    const view = signals.selectedView.peek();
     const q = view.query ?? '';
     if (tab === 'trend' && view.type === 'search') {
-      get().selectView({ type: 'trend', query: q, days: 30 });
+      actions.selectView({ type: 'trend', query: q, days: 30 });
     } else if (tab === 'results' && view.type === 'trend') {
-      set({ selectedView: { type: 'search', query: q } }); // so search() doesn't bounce back
-      get().search(q);
+      signals.selectedView.set({ type: 'search', query: q }); // so search() doesn't bounce back
+      actions.search(q);
     }
   },
 
   setTrendDays: (days) => {
-    const view = get().selectedView;
+    const view = signals.selectedView.peek();
     if (view.type !== 'trend' || view.days === days) return;
-    get().selectView({ type: 'trend', query: view.query, days });
+    actions.selectView({ type: 'trend', query: view.query, days });
   },
 
   setTrendDay: (day) => {
-    const view = get().selectedView;
+    const view = signals.selectedView.peek();
     if (view.type !== 'trend') return;
-    get().selectView({ ...view, day: day ?? undefined });
+    actions.selectView({ ...view, day: day ?? undefined });
   },
 
   setListMode: (mode) => {
-    if (get().listMode === mode) return;
+    if (signals.listMode.peek() === mode) return;
     localStorage.setItem('list-mode', mode);
-    set({ listMode: mode });
+    signals.listMode.set(mode);
     // Re-fetch only when the active list actually honors the mode.
-    const view = get().selectedView;
-    if (view.type === 'all' || view.type === 'today') get().loadArticles(view);
+    const view = signals.selectedView.peek();
+    if (view.type === 'all' || view.type === 'today') actions.loadArticles(view);
   },
 
-  // Fetch an article the current list may not contain, by id. Only the push deep
-  // link uses this (notification → App.tsx); ordinary clicks already hold the
-  // Article object and go straight through selectArticle. Resolves null when the
-  // article is gone (trimmed by the size cap, or a stale notification).
-  //
-  // It deliberately does not select — the caller decides what to do with the
-  // article, and does not switch views first: the list behind the reader stays
-  // whatever the user was on, so closing the article returns them there.
   fetchArticleById: async (id) => {
     try {
       const r = await apiFetch(`${API}/articles/${encodeURIComponent(id)}`);
@@ -285,18 +327,18 @@ export const useStore = create<StoreState>((set, get) => ({
   },
 
   selectArticle: (article) => {
-    if (get().selectedArticle?.id === article.id) return;
+    if (signals.selectedArticle.peek()?.id === article.id) return;
     apiFetch(`${API}/current-article`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ article }),
     }).catch(console.error);
-    set({ selectedArticle: article });
+    signals.selectedArticle.set(article);
   },
 
   toggleStar: (article) => {
     const newStarred = !article.isStarred;
-    set((state) => ({
+    setData((state) => ({
       articles: state.articles.map((a) =>
         a.id === article.id ? { ...a, isStarred: newStarred } : a,
       ),
@@ -311,8 +353,8 @@ export const useStore = create<StoreState>((set, get) => ({
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ article, starred: newStarred }),
     }).catch(console.error);
-    if (get().selectedView.type === 'starred' && !newStarred) {
-      set((state) => ({ articles: state.articles.filter((a) => a.id !== article.id) }));
+    if (signals.selectedView.peek().type === 'starred' && !newStarred) {
+      signals.articles.update((list) => list.filter((a) => a.id !== article.id));
     }
   },
 
@@ -324,20 +366,20 @@ export const useStore = create<StoreState>((set, get) => ({
     });
     const data = await r.json();
     if (!r.ok) throw new Error(data.error || '添加失败');
-    set((state) => ({ feeds: [...state.feeds, data] }));
+    signals.feeds.update((list) => [...list, data]);
   },
 
   importFeeds: (newFeeds) => {
-    set((state) => ({ feeds: [...state.feeds, ...newFeeds] }));
+    signals.feeds.update((list) => [...list, ...newFeeds]);
   },
 
   deleteFeed: async (feedId) => {
     await apiFetch(`${API}/feeds/${feedId}`, { method: 'DELETE' });
-    const wasViewingDeleted =
-      get().selectedView.type === 'feed' && get().selectedView.feed?.id === feedId;
-    set((state) => ({ feeds: state.feeds.filter((f) => f.id !== feedId) }));
+    const view = signals.selectedView.peek();
+    const wasViewingDeleted = view.type === 'feed' && view.feed?.id === feedId;
+    signals.feeds.update((list) => list.filter((f) => f.id !== feedId));
     if (wasViewingDeleted) {
-      get().selectView({ type: 'all' });
+      actions.selectView({ type: 'all' });
     }
   },
 
@@ -349,11 +391,9 @@ export const useStore = create<StoreState>((set, get) => ({
     });
     const data = await r.json();
     if (!r.ok) throw new Error(data.error || '创建失败');
-    set((state) => ({ collections: [...state.collections, data] }));
+    signals.collections.update((list) => [...list, data]);
   },
 
-  // Same optional-field contract as updateFeed: a rename that omitted `rules`
-  // must not wipe them, so only what the caller passed is sent.
   updateCollection: async (id, patch) => {
     const r = await apiFetch(`${API}/collections/${id}`, {
       method: 'PATCH',
@@ -361,32 +401,25 @@ export const useStore = create<StoreState>((set, get) => ({
       body: JSON.stringify(patch),
     });
     if (!r.ok) throw new Error((await r.json()).error || '保存失败');
-    set((state) => ({
-      collections: state.collections.map((c) => (c.id === id ? { ...c, ...patch } : c)),
-    }));
+    signals.collections.update((list) =>
+      list.map((c) => (c.id === id ? { ...c, ...patch } : c)),
+    );
     // The open list is now stale — its rules changed under it.
-    const view = get().selectedView;
+    const view = signals.selectedView.peek();
     if (view.type === 'collection' && view.collection?.id === id) {
-      const next = get().collections.find((c) => c.id === id);
-      if (next) get().selectView({ type: 'collection', collection: next });
+      const next = signals.collections.peek().find((c) => c.id === id);
+      if (next) actions.selectView({ type: 'collection', collection: next });
     }
   },
 
   deleteCollection: async (id) => {
     await apiFetch(`${API}/collections/${id}`, { method: 'DELETE' });
-    const wasViewing =
-      get().selectedView.type === 'collection' && get().selectedView.collection?.id === id;
-    set((state) => ({ collections: state.collections.filter((c) => c.id !== id) }));
-    if (wasViewing) get().selectView({ type: 'today' });
+    const view = signals.selectedView.peek();
+    const wasViewing = view.type === 'collection' && view.collection?.id === id;
+    signals.collections.update((list) => list.filter((c) => c.id !== id));
+    if (wasViewing) actions.selectView({ type: 'today' });
   },
 
-  // Every field is optional and only sent when present: the server applies just
-  // what it receives, so a rename never clears an opt-in and vice versa.
-  //
-  // A rejected PATCH must throw rather than merge: `url` can fail on a typo, an
-  // unreachable source or a URL another feed already holds, and swallowing that
-  // would leave the new address on screen while the feed quietly kept fetching
-  // the old one.
   updateFeed: async (feedId, patch) => {
     const r = await apiFetch(`${API}/feeds/${feedId}`, {
       method: 'PATCH',
@@ -398,7 +431,7 @@ export const useStore = create<StoreState>((set, get) => ({
     // and device warning stay accurate without waiting for a refetch.
     const nextPatch: FeedPatch =
       patch.archived === true ? { ...patch, push_enabled: false } : patch;
-    set((state) => {
+    setData((state) => {
       const feeds = state.feeds.map((f) => (f.id === feedId ? { ...f, ...nextPatch } : f));
       const updated = feeds.find((f) => f.id === feedId);
       const selectedView =
@@ -412,4 +445,23 @@ export const useStore = create<StoreState>((set, get) => ({
       return { feeds, selectedView, lastListView };
     });
   },
-}));
+};
+
+export const store = {
+  ...signals,
+  ...actions,
+};
+
+/**
+ * Compatibility facade for tests and imperative callers (`useStore.getState()`,
+ * `useStore.setState(...)`). Components should read `store.<field>` signals directly.
+ */
+export const useStore = {
+  getState: (): StoreState => ({
+    ...getDataSnapshot(),
+    ...actions,
+  }),
+  setState: (partial: Partial<StoreData> | ((state: StoreData) => Partial<StoreData>)): void => {
+    setData(partial);
+  },
+};

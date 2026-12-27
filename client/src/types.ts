@@ -1,4 +1,6 @@
 // Shared client types. `Feed` / `Article` mirror the server's `server/types.ts`.
+import type { ReadonlySignal } from 'underreact';
+
 import type { AudioEngine } from './lib/audioEngine';
 
 export interface Feed {
@@ -151,9 +153,9 @@ export type ListMode = 'latest' | 'digest';
 // Value carried by AudioContext (audio player wiring owned by App).
 export interface AudioCtxValue {
   engine: AudioEngine;
-  currentEpisode: Article | null;
-  isPlaying: boolean;
-  isBuffering: boolean;
+  currentEpisode: ReadonlySignal<Article | null>;
+  isPlaying: ReadonlySignal<boolean>;
+  isBuffering: ReadonlySignal<boolean>;
   // `startAt` (seconds) plays the episode from that offset — a chapter timestamp
   // in the show notes — instead of toggling or resuming.
   onPlay: (article: Article, startAt?: number) => void;

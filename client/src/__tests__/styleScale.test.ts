@@ -13,7 +13,7 @@ function sourceFiles(dir: string): Record<string, string> {
   return Object.assign(
     {},
     ...readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
-      if (entry.name === '__tests__') return [];
+      if (entry.name === '__tests__' || entry.name === 'vendor') return [];
       const path = join(dir, entry.name);
       if (entry.isDirectory()) return [sourceFiles(path)];
       return /\.(?:[jt]sx?|css)$/.test(path) && !/\.(?:test|spec)\./.test(path)

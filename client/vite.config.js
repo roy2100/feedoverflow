@@ -1,8 +1,7 @@
 import { createHash } from 'node:crypto';
 import { globSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 
-import react from '@vitejs/plugin-react';
 import { build } from 'vite';
 import { defineConfig } from 'vitest/config';
 
@@ -14,8 +13,27 @@ export default defineConfig({
   define: {
     __BUILD_DATE__: JSON.stringify(buildDate),
   },
+  resolve: {
+    alias: {
+      'underreact/x/context': resolve(import.meta.dirname, 'src/vendor/underreact/x/context.ts'),
+      'underreact/x/testing': resolve(import.meta.dirname, 'src/vendor/underreact/x/testing.ts'),
+      'underreact/x/icon': resolve(import.meta.dirname, 'src/vendor/underreact/x/icon/lucide.ts'),
+      'underreact/x/ui/portal': resolve(import.meta.dirname, 'src/vendor/underreact/x/ui/portal.ts'),
+      'underreact/x/ui/dialog': resolve(import.meta.dirname, 'src/vendor/underreact/x/ui/dialog.ts'),
+      'underreact/x/ui/tabs': resolve(import.meta.dirname, 'src/vendor/underreact/x/ui/tabs.ts'),
+      'underreact/x/ui/select': resolve(import.meta.dirname, 'src/vendor/underreact/x/ui/select.ts'),
+      'underreact/jsx-dev-runtime': resolve(
+        import.meta.dirname,
+        'src/vendor/underreact/src/jsx-dev-runtime.ts',
+      ),
+      'underreact/jsx-runtime': resolve(
+        import.meta.dirname,
+        'src/vendor/underreact/src/jsx-runtime.ts',
+      ),
+      underreact: resolve(import.meta.dirname, 'src/vendor/underreact/src/index.ts'),
+    },
+  },
   plugins: [
-    react(),
     {
       name: 'build-service-worker',
       apply: 'build',
@@ -75,6 +93,7 @@ export default defineConfig({
         'src/main.tsx',
         'src/vite-env.d.ts',
         'src/types.ts',
+        'src/vendor/**',
       ],
     },
   },

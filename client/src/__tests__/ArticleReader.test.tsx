@@ -1,8 +1,7 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import type { ComponentProps } from 'react';
 import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest';
 
 import ArticleReader, { stripMedia, htmlToPlainText } from '../components/ArticleReader';
+import { fireEvent, render, screen, waitFor } from './testUtils';
 import { decodeEntities } from '../lib/decodeEntities';
 import {
   __resetProgressCache,
@@ -33,7 +32,7 @@ let mockFetch: ReturnType<typeof vi.fn>;
 
 function renderReader(
   article: Article | null,
-  overrides: Partial<ComponentProps<typeof ArticleReader>> = {},
+  overrides: Partial<Parameters<typeof ArticleReader>[0]> = {},
 ) {
   return render(
     <ArticleReader
@@ -701,7 +700,7 @@ describe('article AI', () => {
 
     expect(await screen.findByText('讲了 X。')).toBeInTheDocument();
     expect(screen.getByText('要点一')).toBeInTheDocument();
-    expect(screen.getByText('AI 摘要 · m')).toBeInTheDocument();
+    expect(await screen.findByText('AI 摘要 · m')).toBeInTheDocument();
     const [url, init] = mockFetch.mock.calls[0] as [string, RequestInit];
     expect(url).toBe('/api/articles/article-123/ai');
     expect(JSON.parse(init.body as string)).toEqual({

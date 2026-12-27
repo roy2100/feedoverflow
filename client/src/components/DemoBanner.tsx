@@ -11,7 +11,7 @@ export default function DemoBanner() {
     <div
       role="note"
       style={{
-        height: DEMO_BANNER_HEIGHT,
+        height: `${DEMO_BANNER_HEIGHT}px`,
         flexShrink: 0,
         display: 'flex',
         alignItems: 'center',

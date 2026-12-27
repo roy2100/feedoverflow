@@ -1,0 +1,395 @@
+import {
+  batch,
+  computed,
+  effect,
+  isSignal,
+  signal,
+  untrack,
+  type ReadonlySignal,
+} from "./signal";
+
+export interface Resource<T> {
+  readonly loading: ReadonlySignal<boolean>;
+  readonly data: ReadonlySignal<T | undefined>;
+  readonly err: ReadonlySignal<Error | undefined>;
+  reload(): void;
+}
+
+export interface Context {
+  readonly parent: Context | null;
+  readonly signal: AbortSignal;
+  defer(fn: () => void): void;
+  onMount(fn: () => void): void;
+  derive(): Context;
+  dispose(): void;
+  watch<T>(
+    source: ReadonlySignal<T> | (() => T),
+    callback: (value: T, onCleanup: (fn: () => void) => void) => void,
+    options?: { immediate?: boolean },
+  ): () => void;
+  resource<T, S = void>(
+    source: ReadonlySignal<S> | (() => S) | null,
+    fetcher: (sourceVal: S, abortSignal: AbortSignal) => Promise<T>,
+  ): Resource<T>;
+}
+
+type ErrorHandler = (err: unknown) => boolean;
+
+function runSafely(fn: () => void, label: string): void {
+  try {
+    fn();
+  } catch (err) {
+    console.error(`[underreact] ${label}:`, err);
+  }
+}
+
+class ContextImpl implements Context {
+  private readonly controller = new AbortController();
+  readonly parent: ContextImpl | null;
+  private readonly children = new Set<ContextImpl>();
+  private readonly defers: Array<() => void> = [];
+  private readonly mountCallbacks: Array<() => void> = [];
+  private errorHandler: ErrorHandler | null = null;
+  private mounted = false;
+  private disposed = false;
+
+  constructor(parent: ContextImpl | null = null) {
+    this.parent = parent;
+    if (parent !== null) {
+      if (parent.disposed) {
+        this.disposed = true;
+        this.controller.abort();
+      } else {
+        parent.children.add(this);
+      }
+    }
+  }
+
+  get signal(): AbortSignal {
+    return this.controller.signal;
+  }
+
+  defer(fn: () => void): void {
+    if (this.disposed) {
+      runSafely(fn, "error in deferred cleanup on disposed context");
+      return;
+    }
+    this.defers.push(fn);
+  }
+
+  onMount(fn: () => void): void {
+    if (this.disposed) {
+      console.warn("[underreact] ctx.onMount() called on an already-disposed Context (ignored).");
+      return;
+    }
+    if (this.mounted) {
+      try {
+        fn();
+      } catch (err) {
+        if (!this._handleError(err)) {
+          console.error("[underreact] error in ctx.onMount callback:", err);
+        }
+      }
+      return;
+    }
+    this.mountCallbacks.push(fn);
+  }
+
+  /** @internal Registers an error boundary handler on this context. */
+  _setErrorHandler(handler: ErrorHandler): void {
+    this.errorHandler = handler;
+  }
+
+  /** @internal Dispatches an error to the nearest ancestor error boundary. */
+  _handleError(err: unknown): boolean {
+    let cur: ContextImpl | null = this;
+    while (cur !== null) {
+      if (cur.errorHandler !== null && !cur.disposed) {
+        return cur.errorHandler(err);
+      }
+      cur = cur.parent;
+    }
+    return false;
+  }
+
+  /** @internal Called by DOM runtime right after nodes are attached to the live DOM. */
+  _flushMounts(): void {
+    if (this.disposed || this.mounted) {
+      return;
+    }
+    this.mounted = true;
+    untrack(() => {
+      const fns = this.mountCallbacks.splice(0, this.mountCallbacks.length);
+      for (let i = 0; i < fns.length; i += 1) {
+        if (this.disposed) {
+          return;
+        }
+        try {
+          fns[i]();
+        } catch (err) {
+          if (!this._handleError(err)) {
+            console.error("[underreact] error in ctx.onMount callback:", err);
+          }
+        }
+      }
+      for (const child of Array.from(this.children)) {
+        child._flushMounts();
+      }
+    });
+  }
+
+  derive(): Context {
+    return new ContextImpl(this);
+  }
+
+  dispose(): void {
+    if (this.disposed) {
+      return;
+    }
+    this.disposed = true;
+
+    if (this.parent !== null) {
+      this.parent.children.delete(this);
+    }
+
+    this.controller.abort();
+
+    // Cascade dispose to children in LIFO order of creation.
+    const childrenSnapshot = Array.from(this.children);
+    this.children.clear();
+    for (let i = childrenSnapshot.length - 1; i >= 0; i -= 1) {
+      childrenSnapshot[i].dispose();
+    }
+
+    // Run registered defer callbacks in LIFO order, isolating errors and tracking.
+    this.mountCallbacks.length = 0;
+    this.errorHandler = null;
+    untrack(() => {
+      const defersSnapshot = this.defers.splice(0, this.defers.length);
+      for (let i = defersSnapshot.length - 1; i >= 0; i -= 1) {
+        runSafely(defersSnapshot[i], "error in ctx.defer callback");
+      }
+    });
+  }
+
+  watch<T>(
+    source: ReadonlySignal<T> | (() => T),
+    callback: (value: T, onCleanup: (fn: () => void) => void) => void,
+    options?: { immediate?: boolean },
+  ): () => void {
+    if (this.disposed) {
+      console.warn("[underreact] ctx.watch() called on an already-disposed Context (ignored).");
+      return () => {};
+    }
+
+    const derived: ReadonlySignal<T> = isSignal(source) ? source : computed(source);
+    let initialized = false;
+    let prevValue: T;
+    let activeRunCleanups: Array<() => void> = [];
+    let runToken = 0;
+    let stopped = false;
+
+    const flushCleanups = (): void => {
+      const fns = activeRunCleanups;
+      activeRunCleanups = [];
+      untrack(() => {
+        for (let i = fns.length - 1; i >= 0; i -= 1) {
+          runSafely(fns[i], "error in watch onCleanup callback");
+        }
+      });
+    };
+
+    const invoke = (value: T): void => {
+      if (this.disposed || stopped) {
+        return;
+      }
+      flushCleanups();
+      if (this.disposed || stopped) {
+        return;
+      }
+      const myToken = ++runToken;
+      const onCleanup = (fn: () => void): void => {
+        if (this.disposed || stopped || myToken !== runToken) {
+          runSafely(fn, "error in late watch onCleanup callback");
+          return;
+        }
+        activeRunCleanups.push(fn);
+      };
+      try {
+        untrack(() => callback(value, onCleanup));
+      } catch (err) {
+        runToken += 1;
+        flushCleanups();
+        throw err;
+      }
+    };
+
+    const disposeEffect = effect(() => {
+      if (this.disposed || stopped) {
+        return;
+      }
+      const nextValue = derived.get();
+      if (!initialized) {
+        initialized = true;
+        prevValue = nextValue;
+        if (options?.immediate) {
+          invoke(nextValue);
+        }
+        return;
+      }
+      if (Object.is(prevValue, nextValue)) {
+        return;
+      }
+      prevValue = nextValue;
+      invoke(nextValue);
+    });
+
+    const stop = (): void => {
+      if (stopped) {
+        return;
+      }
+      stopped = true;
+      runToken += 1;
+      disposeEffect();
+      flushCleanups();
+    };
+
+    this.defer(stop);
+    return stop;
+  }
+
+  resource<T, S = void>(
+    source: ReadonlySignal<S> | (() => S) | null,
+    fetcher: (sourceVal: S, abortSignal: AbortSignal) => Promise<T>,
+  ): Resource<T> {
+    const loading = signal(false);
+    const data = signal<T | undefined>(undefined);
+    const err = signal<Error | undefined>(undefined);
+
+    let requestId = 0;
+    let activeController: AbortController | null = null;
+
+    const abortInFlight = (): void => {
+      if (activeController !== null) {
+        activeController.abort();
+        activeController = null;
+      }
+    };
+
+    this.defer(abortInFlight);
+
+    const runFetch = (sourceVal: S): void => {
+      if (this.disposed) {
+        return;
+      }
+      abortInFlight();
+      const id = ++requestId;
+      const controller = new AbortController();
+      activeController = controller;
+
+      batch(() => {
+        loading.set(true);
+        err.set(undefined);
+      });
+
+      let promise: Promise<T>;
+      try {
+        promise = fetcher(sourceVal, controller.signal);
+      } catch (thrown) {
+        const errorObj = thrown instanceof Error ? thrown : new Error(String(thrown));
+        batch(() => {
+          err.set(errorObj);
+          loading.set(false);
+        });
+        return;
+      }
+
+      promise.then(
+        (result) => {
+          if (id !== requestId || controller.signal.aborted || this.disposed) {
+            return;
+          }
+          if (activeController === controller) {
+            activeController = null;
+          }
+          batch(() => {
+            data.set(result);
+            err.set(undefined);
+            loading.set(false);
+          });
+        },
+        (reason) => {
+          if (id !== requestId || controller.signal.aborted || this.disposed) {
+            return;
+          }
+          if (activeController === controller) {
+            activeController = null;
+          }
+          const errorObj = reason instanceof Error ? reason : new Error(String(reason));
+          batch(() => {
+            err.set(errorObj);
+            loading.set(false);
+          });
+        },
+      );
+    };
+
+    if (source === null) {
+      if (!this.disposed) {
+        runFetch(undefined as S);
+      }
+      return {
+        loading,
+        data,
+        err,
+        reload() {
+          runFetch(undefined as S);
+        },
+      };
+    }
+
+    const derived: ReadonlySignal<S> = isSignal(source) ? source : computed(source);
+    this.watch(
+      derived,
+      (val) => {
+        runFetch(val);
+      },
+      { immediate: true },
+    );
+
+    return {
+      loading,
+      data,
+      err,
+      reload() {
+        runFetch(untrack(() => derived.peek()));
+      },
+    };
+  }
+}
+
+export function createRootContext(): Context {
+  return new ContextImpl(null);
+}
+
+/** @internal */
+export function flushContextMounts(ctx: Context): void {
+  if (ctx instanceof ContextImpl) {
+    ctx._flushMounts();
+  }
+}
+
+/** @internal */
+export function setContextErrorHandler(ctx: Context, handler: ErrorHandler): void {
+  if (ctx instanceof ContextImpl) {
+    ctx._setErrorHandler(handler);
+  }
+}
+
+/** @internal */
+export function dispatchContextError(ctx: Context, err: unknown): boolean {
+  if (ctx instanceof ContextImpl) {
+    return ctx._handleError(err);
+  }
+  return false;
+}
