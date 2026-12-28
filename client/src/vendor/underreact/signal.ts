@@ -97,6 +97,7 @@ function flushPendingEffects(): void {
   }
   isFlushing = true;
   const runCounts = new Map<EffectNode, number>();
+  let cycleError: Error | undefined;
   let cycleTrace: string[] | null = null;
   let firstError: unknown = undefined;
   let hasError = false;
@@ -112,48 +113,45 @@ function flushPendingEffects(): void {
           writes = [];
           activeCycleWrites = writes;
         }
-        let ran = false;
         try {
-          ran = eff.runIfNeeded();
+          if (!eff.shouldRun()) continue;
+          // Quarantine only the runaway effect for this flush. The rest of
+          // batchToRun already left pendingEffects and must still be drained.
+          if (prevCount >= MAX_EFFECT_RUNS) {
+            eff.state = "clean";
+            if (!cycleError) {
+              const trace = cycleTrace ? "\nRecent cycle steps:\n  " + cycleTrace.join("\n  ") : "";
+              cycleError = new Error("underreact: infinite reactive update cycle detected" + trace);
+            }
+            continue;
+          }
+          eff.run();
         } catch (err) {
           if (!hasError) {
             hasError = true;
             firstError = err;
           }
-          continue;
         } finally {
           if (tracing) {
             activeCycleWrites = null;
           }
         }
-        if (ran) {
-          const count = prevCount + 1;
-          if (tracing && writes !== null) {
-            if (cycleTrace === null) {
-              cycleTrace = [];
-            }
-            const writeSummary = writes.length > 0 ? ` -> wrote ${writes.join(", ")}` : "";
-            cycleTrace.push(`#${count} ${eff.describe()}${writeSummary}`);
+        const count = prevCount + 1;
+        if (tracing && writes !== null) {
+          if (cycleTrace === null) {
+            cycleTrace = [];
           }
-          if (count > MAX_EFFECT_RUNS) {
-            for (const pending of pendingEffects) {
-              pending.state = "clean";
-            }
-            pendingEffects.clear();
-            const traceSuffix =
-              cycleTrace && cycleTrace.length > 0
-                ? `\nRecent cycle steps:\n  ${cycleTrace.join("\n  ")}`
-                : "";
-            throw new Error(`underreact: infinite reactive update cycle detected${traceSuffix}`);
-          }
-          runCounts.set(eff, count);
+          const writeSummary = writes.length > 0 ? ` -> wrote ${writes.join(", ")}` : "";
+          cycleTrace.push(`#${count} ${eff.describe()}${writeSummary}`);
         }
+        runCounts.set(eff, count);
       }
     }
   } finally {
     activeCycleWrites = null;
     isFlushing = false;
   }
+  if (cycleError) throw cycleError;
   if (hasError) {
     throw firstError;
   }
@@ -274,6 +272,9 @@ class ComputedNode<T> implements ReadonlySignal<T>, SourceNode, ObserverNode {
 
   addObserver(observer: ObserverNode): void {
     const wasEmpty = this.observers.size === 0;
+    // A first subscriber may have written upstream after reading us.
+    // Validate while still unwatched so the effect sees the new version.
+    if (wasEmpty) this.refresh();
     this.observers.add(observer);
     if (wasEmpty) {
       this.watched = true;
@@ -430,7 +431,7 @@ class EffectNode implements ObserverNode {
     pendingEffects.add(this);
   }
 
-  runIfNeeded(): boolean {
+  shouldRun(): boolean {
     if (this.disposed || this.state === "clean") {
       return false;
     }
@@ -441,7 +442,7 @@ class EffectNode implements ObserverNode {
       } catch (err) {
         this.state = "clean";
         if (this.onError && this.onError(err)) {
-          return true;
+          return false;
         }
         throw err;
       }
@@ -450,7 +451,6 @@ class EffectNode implements ObserverNode {
         return false;
       }
     }
-    this.run();
     return true;
   }
 

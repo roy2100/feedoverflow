@@ -16,9 +16,10 @@
       "underreact/x/ui/dialog": ["./src/vendor/underreact/x/ui/dialog.ts"],
       "underreact/x/ui/tabs": ["./src/vendor/underreact/x/ui/tabs.ts"],
       "underreact/x/ui/select": ["./src/vendor/underreact/x/ui/select.ts"],
-      "underreact/jsx-runtime": ["./src/vendor/underreact/src/jsx-runtime.ts"],
-      "underreact/jsx-dev-runtime": ["./src/vendor/underreact/src/jsx-dev-runtime.ts"],
-      "underreact": ["./src/vendor/underreact/src/index.ts"]
+      "underreact/x/ui/popover": ["./src/vendor/underreact/x/ui/popover.ts"],
+      "underreact/jsx-runtime": ["./src/vendor/underreact/jsx-runtime.ts"],
+      "underreact/jsx-dev-runtime": ["./src/vendor/underreact/jsx-dev-runtime.ts"],
+      "underreact": ["./src/vendor/underreact/index.ts"]
     },
 
     "allowImportingTsExtensions": true,

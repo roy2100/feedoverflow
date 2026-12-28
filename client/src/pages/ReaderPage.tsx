@@ -1,4 +1,4 @@
-import type { Context } from 'underreact';
+import { computed, type Context } from 'underreact';
 
 import { useAudio } from '../AudioContext';
 import ArticleReader from '../components/ArticleReader';
@@ -11,12 +11,12 @@ interface ReaderPageProps {
 
 export default function ReaderPage({ onNavigate }: ReaderPageProps, ctx: Context) {
   const { currentEpisode, isPlaying, isBuffering, onPlay } = useAudio(ctx);
+  const articleId = computed(() => store.selectedArticle.get()?.id);
 
   return (
     <>
       {() => {
-        const article = store.selectedArticle.get();
-        if (!article) return null;
+        if (!articleId.get()) return null;
         return (
           <ArticleReader
             isMobile

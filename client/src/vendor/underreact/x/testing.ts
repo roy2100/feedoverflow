@@ -5,7 +5,7 @@ import {
   type ChildValue,
   type Component,
   type Context,
-} from "../src/index";
+} from "underreact";
 
 export interface RenderOptions {
   /** Existing DOM element to mount into. When omitted, a `<div>` is created and appended to `baseElement`. */

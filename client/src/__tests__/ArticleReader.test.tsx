@@ -1,7 +1,7 @@
+import { signal } from 'underreact';
 import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest';
 
 import ArticleReader, { stripMedia, htmlToPlainText } from '../components/ArticleReader';
-import { fireEvent, render, screen, waitFor } from './testUtils';
 import { decodeEntities } from '../lib/decodeEntities';
 import {
   __resetProgressCache,
@@ -10,6 +10,7 @@ import {
   saveProgress,
 } from '../lib/playbackProgress';
 import type { Article } from '../types';
+import { fireEvent, render, screen, waitFor } from './testUtils';
 
 const noop = () => {};
 
@@ -56,6 +57,52 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+});
+
+describe('reactive article updates', () => {
+  it('preserves the desktop scroller and full content while updating metadata and star handlers', async () => {
+    const selected = signal<Article | null>({ ...BASE_ARTICLE, content: '<p>RSS body</p>' });
+    const toggleStar = vi.fn((current: Article) => {
+      selected.set({ ...current, isStarred: !current.isStarred });
+    });
+    const { container } = renderReader(null, { article: selected, onToggleStar: toggleStar });
+    const scroller = container.querySelector<HTMLElement>('.reader-selectable')!;
+    const heading = screen.getByRole('heading', { level: 1 });
+    mockFetch.mockResolvedValue({
+      ok: true,
+      json: async () => ({ content: '<p>Extracted body</p>' }),
+    });
+    fireEvent.click(screen.getByTitle('从原始网页提取全文'));
+    const body = await screen.findByText('Extracted body');
+    scroller.scrollTop = 240;
+
+    fireEvent.click(screen.getByTitle('收藏'));
+    expect(container.querySelector('.reader-selectable')).toBe(scroller);
+    expect(scroller.scrollTop).toBe(240);
+    expect(screen.getByText('Extracted body')).toBe(body);
+    selected.update((current) => ({
+      ...current!,
+      titleZh: '新标题',
+      author: 'New author',
+      link: 'https://example.com/updated',
+    }));
+    expect(screen.getByRole('heading', { level: 1 })).toBe(heading);
+    expect(heading).toHaveTextContent('新标题');
+    expect(screen.getByText('New author')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '原文' })).toHaveAttribute(
+      'href',
+      'https://example.com/updated',
+    );
+    fireEvent.click(screen.getByTitle('取消收藏'));
+    expect(selected.peek()?.isStarred).toBe(false);
+    expect(toggleStar.mock.calls[1][0]).toMatchObject({ titleZh: '新标题', isStarred: true });
+    expect(scroller.scrollTop).toBe(240);
+    expect(screen.getByText('Extracted body')).toBe(body);
+
+    selected.set({ ...BASE_ARTICLE, id: 'another', content: '<p>Another body</p>' });
+    expect(screen.queryByText('Extracted body')).not.toBeInTheDocument();
+    expect(screen.getByText('Another body')).toBeInTheDocument();
+  });
 });
 
 // ── No article ────────────────────────────────────────────────────────────────
@@ -682,6 +729,51 @@ describe('article AI', () => {
   };
   const sse = (frames: string) =>
     new Response(frames, { status: 200, headers: { 'content-type': 'text/event-stream' } });
+
+  it.each(['AI 摘要', '翻译正文'])(
+    'preserves %s output and the active stream across star toggles and arriving pieces',
+    async (action) => {
+      let controller!: ReadableStreamDefaultController<Uint8Array>;
+      const stream = new ReadableStream<Uint8Array>({
+        start(value) {
+          controller = value;
+        },
+      });
+      mockFetch.mockResolvedValue(
+        new Response(stream, { headers: { 'content-type': 'text/event-stream' } }),
+      );
+      const selected = signal<Article | null>(withBody);
+      renderReader(null, {
+        article: selected,
+        aiReady: true,
+        onToggleStar: (current) => selected.set({ ...current, isStarred: !current.isStarred }),
+      });
+      openMenu();
+      clickItem(action);
+      await waitFor(() => expect(mockFetch).toHaveBeenCalledTimes(1));
+      const request = mockFetch.mock.calls[0][1] as RequestInit;
+      const send = (frame: object) =>
+        controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify(frame)}\n\n`));
+      send({ piece: '第一段' });
+      const first = await screen.findByText('第一段');
+      const output =
+        action === 'AI 摘要' ? first.closest('section') : first.closest('[lang="zh-CN"]');
+      expect(output).not.toBeNull();
+      fireEvent.click(screen.getByTitle('收藏'));
+      expect(request.signal?.aborted).toBe(false);
+      expect(screen.getByText('第一段')).toBe(first);
+      send({ piece: '第二段' });
+      await screen.findByText('第二段');
+      expect(screen.getByText('第一段')).toBe(first);
+      expect(output?.isConnected).toBe(true);
+      send({ done: true, model: 'stream-model' });
+      controller.close();
+      await screen.findByText(`${action === 'AI 摘要' ? 'AI 摘要' : '译文'} · stream-model`);
+      expect(screen.getByText('第一段')).toBe(first);
+      expect(output?.isConnected).toBe(true);
+      expect(mockFetch).toHaveBeenCalledTimes(1);
+    },
+  );
 
   it('hides both actions until an endpoint is configured', () => {
     renderReader(withBody);

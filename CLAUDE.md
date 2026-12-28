@@ -33,6 +33,12 @@ rule flags real intent, surface it rather than auto-suppressing.
 
 Single-person project — edit and commit directly on `main`. No feature branches or PRs required.
 
+## UI Framework (`underreact`)
+
+This project uses vendored `underreact`. Read `client/src/vendor/underreact/AGENTS.md` and
+`client/src/vendor/underreact/x/AGENTS.md` before writing or modifying `.tsx` files.
+Run `npm run check:jsx` in `client/` after editing `.tsx` files.
+
 ## Styling
 
 Components use inline styles with tokens from `client/src/index.css`: `--text-*` for font size,

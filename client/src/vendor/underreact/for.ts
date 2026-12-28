@@ -1,6 +1,7 @@
 import {
   dispatchContextError,
-  flushContextMounts,
+  flushChildMounts,
+  isContextDisposed,
   type Context,
 } from "./context";
 import {
@@ -32,14 +33,13 @@ interface KeyedEntry<T> {
   item: Signal<T>;
   startAnchor: Comment;
   endAnchor: Comment;
-  initialNodes: Node[];
 }
 
 function collectEntryNodes<T>(entry: KeyedEntry<T>): Node[] {
   const start = entry.startAnchor;
   const end = entry.endAnchor;
   if (start.parentNode === null) {
-    return entry.initialNodes;
+    return [];
   }
   const out: Node[] = [];
   let cur: Node | null = start;
@@ -57,7 +57,6 @@ function disposeEntry<T>(entry: KeyedEntry<T>): void {
   const liveNodes = collectEntryNodes(entry);
   entry.ctx.dispose();
   removeNodes(liveNodes);
-  entry.initialNodes = [];
 }
 
 export function For<T>(props: ForProps<T>, ctx: Context): DocumentFragment {
@@ -81,9 +80,9 @@ export function For<T>(props: ForProps<T>, ctx: Context): DocumentFragment {
   };
 
   const disposeEffect = effect(() => {
+    if (isContextDisposed(ctx)) return;
     const items = getItems() ?? [];
     const nextKeys: Array<string | number> = [];
-    const nextKeySet = new Set<string | number>();
     const seenIndex = new Map<string | number, number>();
 
     for (let i = 0; i < items.length; i += 1) {
@@ -96,7 +95,6 @@ export function For<T>(props: ForProps<T>, ctx: Context): DocumentFragment {
       }
       seenIndex.set(k, i);
       nextKeys.push(k);
-      nextKeySet.add(k);
     }
 
     const parent = initialized ? anchor.parentNode : fragment;
@@ -104,6 +102,9 @@ export function For<T>(props: ForProps<T>, ctx: Context): DocumentFragment {
 
     // 1. Prepare all new entries first so a mid-list throw rolls back cleanly
     //    without leaving orphaned entries or corrupting existing rows.
+    // Later row refs can synchronously replace earlier dynamic siblings.
+    // Give anchors a live parent without exposing uncommitted rows.
+    let staging: DocumentFragment | undefined;
     const newlyCreatedEntries: Array<{ key: string | number; entry: KeyedEntry<T> }> = [];
     const entryForIndex: Array<KeyedEntry<T>> = new Array(items.length);
 
@@ -117,22 +118,23 @@ export function For<T>(props: ForProps<T>, ctx: Context): DocumentFragment {
           const itemSignal = signal(nextItem);
           const startAnchor = document.createComment("");
           const endAnchor = document.createComment("");
-          let renderedNodes: Node[];
           try {
-            renderedNodes = untrack(() =>
+            const renderedNodes = untrack(() =>
               materializeChild(props.children(itemSignal, itemCtx), itemCtx, isSvg),
             );
+            staging ??= document.createDocumentFragment();
+            staging.appendChild(startAnchor);
+            for (const node of renderedNodes) staging.appendChild(node);
+            staging.appendChild(endAnchor);
           } catch (err) {
             untrack(() => itemCtx.dispose());
             throw err;
           }
-          const initialNodes = [startAnchor, ...renderedNodes, endAnchor];
           const entry: KeyedEntry<T> = {
             ctx: itemCtx,
             item: itemSignal,
             startAnchor,
             endAnchor,
-            initialNodes,
           };
           newlyCreatedEntries.push({ key: k, entry });
           entryForIndex[i] = entry;
@@ -153,7 +155,7 @@ export function For<T>(props: ForProps<T>, ctx: Context): DocumentFragment {
     untrack(() => {
       for (let i = 0; i < orderedKeys.length; i += 1) {
         const oldKey = orderedKeys[i];
-        if (!nextKeySet.has(oldKey)) {
+        if (!seenIndex.has(oldKey)) {
           const oldEntry = entries.get(oldKey);
           if (oldEntry !== undefined) {
             disposeEntry(oldEntry);
@@ -193,7 +195,6 @@ export function For<T>(props: ForProps<T>, ctx: Context): DocumentFragment {
           }
           cursor = node;
         }
-        entry.initialNodes = [];
       }
     }
 
@@ -203,7 +204,7 @@ export function For<T>(props: ForProps<T>, ctx: Context): DocumentFragment {
     if (initialized && newlyCreatedEntries.length > 0) {
       untrack(() => {
         for (let i = 0; i < newlyCreatedEntries.length; i += 1) {
-          flushContextMounts(newlyCreatedEntries[i].entry.ctx);
+          flushChildMounts(newlyCreatedEntries[i].entry.ctx);
         }
       });
     }

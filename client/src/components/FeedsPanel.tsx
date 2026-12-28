@@ -176,6 +176,8 @@ export default function FeedsPanel(
 
   const activeFeeds = computed(() => read(feeds).filter((f) => !f.archived));
   const archivedFeeds = computed(() => read(feeds).filter((f) => f.archived));
+  const isEmpty = computed(() => read(feeds).length === 0);
+  const hasArchivedFeeds = computed(() => archivedFeeds.get().length > 0);
 
   return (
     <>
@@ -280,7 +282,7 @@ export default function FeedsPanel(
         })}
       >
         {() => {
-          if (read(feeds).length === 0) {
+          if (isEmpty.get()) {
             return (
               <p
                 style={{
@@ -317,7 +319,7 @@ export default function FeedsPanel(
                 )}
               </For>
               {() =>
-                archivedFeeds.get().length > 0 ? (
+                hasArchivedFeeds.get() ? (
                   <>
                     <div
                       style={() => {
@@ -859,9 +861,7 @@ function FeedRow(
                     onClick={onToggleExpand}
                     title="更多操作"
                     ariaExpanded={expanded}
-                    color={() =>
-                      read(expanded) ? 'var(--text-primary)' : 'var(--text-secondary)'
-                    }
+                    color={() => (read(expanded) ? 'var(--text-primary)' : 'var(--text-secondary)')}
                     hoverColor="var(--text-primary)"
                     isMobile={isMobile}
                     armed={expanded}
@@ -975,12 +975,8 @@ function FeedRow(
                   </MobileActionBtn>
                   <MobileActionBtn
                     onClick={() => void handleToggleArchive()}
-                    title={() =>
-                      feed.get().archived ? '取消归档' : '归档（停止更新，保留历史）'
-                    }
-                    color={() =>
-                      feed.get().archived ? 'var(--accent)' : 'var(--text-secondary)'
-                    }
+                    title={() => (feed.get().archived ? '取消归档' : '归档（停止更新，保留历史）')}
+                    color={() => (feed.get().archived ? 'var(--accent)' : 'var(--text-secondary)')}
                   >
                     {() =>
                       feed.get().archived ? (
@@ -994,9 +990,7 @@ function FeedRow(
                   <MobileActionBtn
                     onClick={handleDelete}
                     title={() => (confirmingDelete.get() ? '再点一次确认删除' : '删除')}
-                    color={() =>
-                      confirmingDelete.get() ? 'var(--red)' : 'var(--text-secondary)'
-                    }
+                    color={() => (confirmingDelete.get() ? 'var(--red)' : 'var(--text-secondary)')}
                     armed={confirmingDelete}
                   >
                     {() =>

@@ -1,6 +1,11 @@
+/**
+ * Static AST checker for underreact TSX/TS code (single-file vendorable).
+ * Requires Node 22.6+ (or Bun) and `oxc-parser` (decoupled from TypeScript version).
+ * Usage: node scripts/check-underreact.ts <dir-or-file> [...]
+ */
 import fs from "node:fs";
 import path from "node:path";
-import ts from "typescript-api";
+import { parseSync, visitorKeys } from "oxc-parser";
 
 export type RuleId =
   | "bare-signal-read-in-jsx"
@@ -130,33 +135,13 @@ const REACT_LEFTOVER_PROPS = new Map<string, string>([
   ["defaultChecked", "Use `checked` instead of React's `defaultChecked`."],
 ]);
 
-function isIntrinsicTagName(tagName: string): boolean {
-  return /^[a-z]/.test(tagName);
-}
-
-function getNonZeroNumericLiteral(expr: ts.Expression): string | null {
-  const unwrapped = unwrapParens(expr);
-  if (ts.isNumericLiteral(unwrapped)) {
-    return Number(unwrapped.text) === 0 ? null : unwrapped.text;
-  }
-  if (
-    ts.isPrefixUnaryExpression(unwrapped) &&
-    (unwrapped.operator === ts.SyntaxKind.MinusToken ||
-      unwrapped.operator === ts.SyntaxKind.PlusToken) &&
-    ts.isNumericLiteral(unwrapped.operand)
-  ) {
-    return Number(unwrapped.operand.text) === 0
-      ? null
-      : `${unwrapped.operator === ts.SyntaxKind.MinusToken ? "-" : "+"}${unwrapped.operand.text}`;
-  }
-  return null;
-}
-
-function getPropertyNameText(name: ts.PropertyName, sourceFile: ts.SourceFile): string | null {
-  if (ts.isIdentifier(name) || ts.isStringLiteral(name)) return name.text;
-  if (ts.isComputedPropertyName(name)) return null;
-  return name.getText(sourceFile);
-}
+const TS_EXPRESSION_WRAPPERS = new Set([
+  "TSAsExpression",
+  "TSSatisfiesExpression",
+  "TSNonNullExpression",
+  "TSTypeAssertion",
+  "TSInstantiationExpression",
+]);
 
 export interface Diagnostic {
   rule: RuleId;
@@ -169,58 +154,114 @@ export interface Diagnostic {
 
 type BindingKind = "snapshot" | "normal";
 
-function isFunctionBoundary(node: ts.Node): boolean {
+interface AstNode {
+  type: string;
+  start: number;
+  end: number;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  [key: string]: any;
+}
+
+function isAstNode(val: unknown): val is AstNode {
+  return val !== null && typeof val === "object" && typeof (val as AstNode).type === "string";
+}
+
+function forEachChild(node: AstNode, cb: (child: AstNode) => void): void {
+  const keys = visitorKeys[node.type];
+  if (!keys) return;
+  for (const key of keys) {
+    const val = node[key];
+    if (Array.isArray(val)) {
+      for (const item of val) {
+        if (isAstNode(item)) cb(item);
+      }
+    } else if (isAstNode(val)) {
+      cb(val);
+    }
+  }
+}
+
+function isPureTsTypeNode(node: AstNode): boolean {
+  return node.type.startsWith("TS") && !TS_EXPRESSION_WRAPPERS.has(node.type);
+}
+
+function isIntrinsicTagName(tagName: string): boolean {
+  return /^[a-z]/.test(tagName);
+}
+
+function isFunctionBoundary(node: AstNode): boolean {
   return (
-    ts.isArrowFunction(node) ||
-    ts.isFunctionExpression(node) ||
-    ts.isFunctionDeclaration(node) ||
-    ts.isMethodDeclaration(node)
+    node.type === "ArrowFunctionExpression" ||
+    node.type === "FunctionExpression" ||
+    node.type === "FunctionDeclaration"
   );
 }
 
-function isJsxBoundary(node: ts.Node): boolean {
-  return (
-    ts.isJsxElement(node) ||
-    ts.isJsxSelfClosingElement(node) ||
-    ts.isJsxFragment(node)
-  );
+function isJsxBoundary(node: AstNode): boolean {
+  return node.type === "JSXElement" || node.type === "JSXFragment";
 }
 
-function unwrapParens(node: ts.Expression): ts.Expression {
+function unwrapParens(node: AstNode): AstNode {
   let cur = node;
-  while (ts.isParenthesizedExpression(cur)) {
-    cur = cur.expression;
+  while (cur.type === "ParenthesizedExpression") {
+    cur = cur.expression as AstNode;
   }
   return cur;
 }
 
-function isBareSignalReadCall(node: ts.Node): "get" | "read" | null {
-  if (!ts.isCallExpression(node)) return null;
+function getNonZeroNumericLiteral(expr: AstNode): string | null {
+  const unwrapped = unwrapParens(expr);
+  if (unwrapped.type === "Literal" && typeof unwrapped.value === "number") {
+    return unwrapped.value === 0 ? null : String(unwrapped.raw ?? unwrapped.value);
+  }
   if (
-    ts.isPropertyAccessExpression(node.expression) &&
-    node.expression.name.text === "get" &&
-    node.arguments.length === 0
+    unwrapped.type === "UnaryExpression" &&
+    (unwrapped.operator === "-" || unwrapped.operator === "+") &&
+    unwrapped.argument?.type === "Literal" &&
+    typeof unwrapped.argument.value === "number"
+  ) {
+    return unwrapped.argument.value === 0
+      ? null
+      : `${unwrapped.operator}${String(unwrapped.argument.raw ?? unwrapped.argument.value)}`;
+  }
+  return null;
+}
+
+function getPropertyNameText(prop: AstNode, src: string): string | null {
+  if (prop.computed) return null;
+  const key = prop.key as AstNode;
+  if (key.type === "Identifier") return key.name as string;
+  if (key.type === "Literal") return String(key.value);
+  return src.slice(key.start, key.end);
+}
+
+function isBareSignalReadCall(node: AstNode): "get" | "read" | null {
+  if (node.type !== "CallExpression") return null;
+  const callee = node.callee as AstNode;
+  const args = node.arguments as AstNode[];
+  if (
+    callee.type === "MemberExpression" &&
+    !callee.computed &&
+    callee.property?.type === "Identifier" &&
+    callee.property.name === "get" &&
+    args.length === 0
   ) {
     return "get";
   }
-  if (
-    ts.isIdentifier(node.expression) &&
-    node.expression.text === "read" &&
-    node.arguments.length === 1
-  ) {
+  if (callee.type === "Identifier" && callee.name === "read" && args.length === 1) {
     return "read";
   }
   return null;
 }
 
-function exprContainsEagerSignalRead(node: ts.Node): boolean {
-  if (isJsxBoundary(node)) return false;
+function exprContainsEagerSignalRead(node: AstNode): boolean {
+  if (isJsxBoundary(node) || isPureTsTypeNode(node)) return false;
 
-  if (ts.isCallExpression(node)) {
-    const callee = unwrapParens(node.expression);
-    if (ts.isArrowFunction(callee) || ts.isFunctionExpression(callee)) {
-      if (exprContainsEagerSignalRead(callee.body)) return true;
-      return node.arguments.some((arg) => exprContainsEagerSignalRead(arg));
+  if (node.type === "CallExpression") {
+    const callee = unwrapParens(node.callee as AstNode);
+    if (callee.type === "ArrowFunctionExpression" || callee.type === "FunctionExpression") {
+      if (exprContainsEagerSignalRead(callee.body as AstNode)) return true;
+      return (node.arguments as AstNode[]).some((arg) => exprContainsEagerSignalRead(arg));
     }
   }
 
@@ -228,7 +269,7 @@ function exprContainsEagerSignalRead(node: ts.Node): boolean {
   if (isBareSignalReadCall(node) !== null) return true;
 
   let found = false;
-  ts.forEachChild(node, (child) => {
+  forEachChild(node, (child) => {
     if (!found && exprContainsEagerSignalRead(child)) {
       found = true;
     }
@@ -236,24 +277,24 @@ function exprContainsEagerSignalRead(node: ts.Node): boolean {
   return found;
 }
 
-function isValueReferenceIdentifier(node: ts.Identifier): boolean {
-  const parent = node.parent;
+function isValueReferenceIdentifier(node: AstNode, parent: AstNode | null): boolean {
   if (!parent) return true;
-  if (ts.isPropertyAccessExpression(parent) && parent.name === node) return false;
-  if (ts.isPropertyAssignment(parent) && parent.name === node) return false;
-  if (ts.isVariableDeclaration(parent) && parent.name === node) return false;
-  if (ts.isParameter(parent) && parent.name === node) return false;
-  if (ts.isBindingElement(parent) && parent.name === node) return false;
-  if (ts.isTypeNode(parent) || ts.isTypeReferenceNode(parent)) return false;
+  if (parent.type === "MemberExpression" && !parent.computed && parent.property === node) {
+    return false;
+  }
+  if (parent.type === "Property" && !parent.computed && parent.key === node) {
+    return false;
+  }
+  if (parent.type === "VariableDeclarator" && parent.id === node) return false;
   if (
-    (ts.isJsxOpeningElement(parent) ||
-      ts.isJsxSelfClosingElement(parent) ||
-      ts.isJsxClosingElement(parent)) &&
-    parent.tagName === node
+    (parent.type === "FunctionDeclaration" || parent.type === "FunctionExpression") &&
+    parent.id === node
   ) {
     return false;
   }
-  if (ts.isJsxAttribute(parent) && parent.name === node) return false;
+  if (parent.type === "LabeledStatement" && parent.label === node) return false;
+  if (parent.type === "BreakStatement" || parent.type === "ContinueStatement") return false;
+  if (isPureTsTypeNode(parent)) return false;
   return true;
 }
 
@@ -290,24 +331,75 @@ function isSuppressed(lines: string[], lineNumber: number, rule: RuleId): boolea
   return false;
 }
 
-function collectBindingNames(name: ts.BindingName, out: string[]): void {
-  if (ts.isIdentifier(name)) {
-    out.push(name.text);
-    return;
-  }
-  for (const el of name.elements) {
-    if (ts.isBindingElement(el)) {
-      collectBindingNames(el.name, out);
-    }
+function collectBindingNames(pattern: AstNode | null | undefined, out: string[]): void {
+  if (!pattern) return;
+  switch (pattern.type) {
+    case "Identifier":
+      out.push(pattern.name as string);
+      return;
+    case "AssignmentPattern":
+      collectBindingNames(pattern.left as AstNode, out);
+      return;
+    case "RestElement":
+      collectBindingNames(pattern.argument as AstNode, out);
+      return;
+    case "ObjectPattern":
+      for (const prop of pattern.properties as AstNode[]) {
+        if (prop.type === "RestElement") {
+          collectBindingNames(prop.argument as AstNode, out);
+        } else if (prop.type === "Property") {
+          collectBindingNames(prop.value as AstNode, out);
+        }
+      }
+      return;
+    case "ArrayPattern":
+      for (const el of pattern.elements as Array<AstNode | null>) {
+        if (el) collectBindingNames(el, out);
+      }
+      return;
   }
 }
 
+function buildLineStarts(src: string): number[] {
+  const starts = [0];
+  for (let i = 0; i < src.length; i += 1) {
+    if (src.charCodeAt(i) === 10) {
+      starts.push(i + 1);
+    }
+  }
+  return starts;
+}
+
+function getLineAndColumn(lineStarts: number[], offset: number): { line: number; column: number } {
+  let lo = 0;
+  let hi = lineStarts.length - 1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >>> 1;
+    if (lineStarts[mid] <= offset) {
+      lo = mid + 1;
+    } else {
+      hi = mid - 1;
+    }
+  }
+  const lineIdx = Math.max(0, hi);
+  return {
+    line: lineIdx + 1,
+    column: offset - lineStarts[lineIdx] + 1,
+  };
+}
+
 export function checkSource(src: string, file = "<memory>.tsx"): Diagnostic[] {
-  const scriptKind = file.endsWith(".ts") ? ts.ScriptKind.TS : ts.ScriptKind.TSX;
-  const sourceFile = ts.createSourceFile(file, src, ts.ScriptTarget.Latest, true, scriptKind);
+  const lang = file.endsWith(".ts") ? "ts" : "tsx";
+  const parsed = parseSync(file, src, { lang, preserveParens: true });
+  const program = parsed.program as unknown as AstNode;
   const lines = src.split(/\r?\n/);
+  const lineStarts = buildLineStarts(src);
   const diagnostics: Diagnostic[] = [];
   const scopes: Array<Map<string, BindingKind>> = [new Map()];
+
+  function getText(node: AstNode): string {
+    return src.slice(node.start, node.end);
+  }
 
   function pushScope(): void {
     scopes.push(new Map());
@@ -329,31 +421,30 @@ export function checkSource(src: string, file = "<memory>.tsx"): Diagnostic[] {
     return undefined;
   }
 
-  function report(rule: RuleId, node: ts.Node, snippet: string, message: string): void {
-    const pos = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile));
-    const line = pos.line + 1;
+  function report(rule: RuleId, node: AstNode, snippet: string, message: string): void {
+    const { line, column } = getLineAndColumn(lineStarts, node.start);
     if (isSuppressed(lines, line, rule)) return;
     diagnostics.push({
       rule,
       file,
       line,
-      column: pos.character + 1,
+      column,
       snippet,
       message,
     });
   }
 
-  function scanTopLevelExpr(node: ts.Node, exprText: string): void {
-    if (isJsxBoundary(node)) return;
+  function scanTopLevelExpr(node: AstNode, parent: AstNode | null, exprText: string): void {
+    if (isJsxBoundary(node) || isPureTsTypeNode(node)) return;
 
     // Immediately-invoked function expressions (IIFEs) execute eagerly on mount,
     // so scan inside their body instead of treating them as deferred thunks.
-    if (ts.isCallExpression(node)) {
-      const callee = unwrapParens(node.expression);
-      if (ts.isArrowFunction(callee) || ts.isFunctionExpression(callee)) {
-        scanTopLevelExpr(callee.body, exprText);
-        for (const arg of node.arguments) {
-          scanTopLevelExpr(arg, exprText);
+    if (node.type === "CallExpression") {
+      const callee = unwrapParens(node.callee as AstNode);
+      if (callee.type === "ArrowFunctionExpression" || callee.type === "FunctionExpression") {
+        scanTopLevelExpr(callee.body as AstNode, callee, exprText);
+        for (const arg of node.arguments as AstNode[]) {
+          scanTopLevelExpr(arg, node, exprText);
         }
         return;
       }
@@ -382,74 +473,128 @@ export function checkSource(src: string, file = "<memory>.tsx"): Diagnostic[] {
     }
 
     if (
-      ts.isIdentifier(node) &&
-      isValueReferenceIdentifier(node) &&
-      lookupBinding(node.text) === "snapshot"
+      node.type === "Identifier" &&
+      isValueReferenceIdentifier(node, parent) &&
+      lookupBinding(node.name as string) === "snapshot"
     ) {
       report(
         "bare-signal-read-in-jsx",
         node,
         `{${exprText}}`,
-        `\`${node.text}\` was snapshotted from a signal outside a reactive thunk and will not update in JSX. Read the signal inside \`{() => ...}\` or pass the signal directly.`,
+        `\`${node.name}\` was snapshotted from a signal outside a reactive thunk and will not update in JSX. Read the signal inside \`{() => ...}\` or pass the signal directly.`,
       );
       return;
     }
 
-    ts.forEachChild(node, (child) => scanTopLevelExpr(child, exprText));
+    forEachChild(node, (child) => scanTopLevelExpr(child, node, exprText));
   }
 
-  function scanWriteInComputed(node: ts.Node): void {
-    if (ts.isCallExpression(node)) {
-      const callee = unwrapParens(node.expression);
-      if (ts.isArrowFunction(callee) || ts.isFunctionExpression(callee)) {
-        scanWriteInComputed(callee.body);
-        for (const arg of node.arguments) {
+  function scanWriteInComputed(node: AstNode): void {
+    if (isPureTsTypeNode(node)) return;
+    if (node.type === "CallExpression") {
+      const callee = unwrapParens(node.callee as AstNode);
+      if (callee.type === "ArrowFunctionExpression" || callee.type === "FunctionExpression") {
+        scanWriteInComputed(callee.body as AstNode);
+        for (const arg of node.arguments as AstNode[]) {
           scanWriteInComputed(arg);
         }
         return;
       }
       if (
-        ts.isPropertyAccessExpression(node.expression) &&
-        (node.expression.name.text === "set" || node.expression.name.text === "update") &&
-        node.arguments.length === 1
+        callee.type === "MemberExpression" &&
+        !callee.computed &&
+        callee.property?.type === "Identifier" &&
+        (callee.property.name === "set" || callee.property.name === "update") &&
+        (node.arguments as AstNode[]).length === 1
       ) {
         report(
           "write-in-computed",
           node,
-          node.getText(sourceFile).trim(),
-          `Writing to a signal with \`.${node.expression.name.text}()\` inside \`computed()\` is forbidden. Keep \`computed()\` pure and perform writes in \`ctx.watch()\` or event handlers.`,
+          getText(node).trim(),
+          `Writing to a signal with \`.${callee.property.name}()\` inside \`computed()\` is forbidden. Keep \`computed()\` pure and perform writes in \`ctx.watch()\` or event handlers.`,
         );
         return;
       }
     }
 
     if (isFunctionBoundary(node)) return;
-    ts.forEachChild(node, scanWriteInComputed);
+    forEachChild(node, scanWriteInComputed);
   }
 
-  function registerParams(fn: ts.FunctionLikeDeclarationBase): void {
-    for (const param of fn.parameters) {
+  function registerParams(fn: AstNode): void {
+    const params = fn.params as AstNode[] | undefined;
+    if (!params) return;
+    for (const param of params) {
       const names: string[] = [];
-      collectBindingNames(param.name, names);
+      collectBindingNames(param, names);
       for (const n of names) {
         setBinding(n, "normal");
       }
     }
   }
 
-  function visit(node: ts.Node, inReactiveThunk: boolean): void {
+  function scanStyleValueForNumericUnit(propName: string, valueExpr: AstNode): void {
+    const unwrapped = unwrapParens(valueExpr);
+    const literal = getNonZeroNumericLiteral(unwrapped);
+    if (literal !== null) {
+      report(
+        "numeric-style-unit",
+        unwrapped,
+        `${propName}: ${literal}`,
+        `Numeric style value \`${propName}: ${literal}\` has no implicit \`px\` unit in underreact. Use a string with explicit units (e.g. \`"${literal}px"\`).`,
+      );
+      return;
+    }
+    if (unwrapped.type === "ConditionalExpression") {
+      scanStyleValueForNumericUnit(propName, unwrapped.consequent as AstNode);
+      scanStyleValueForNumericUnit(propName, unwrapped.alternate as AstNode);
+    }
+  }
+
+  function scanStyleObjectLiteral(obj: AstNode): void {
+    for (const prop of obj.properties as AstNode[]) {
+      if (prop.type !== "Property" || prop.kind !== "init" || prop.method) continue;
+      const propName = getPropertyNameText(prop, src);
+      if (!propName || propName.startsWith("--") || UNITLESS_CSS_PROPS.has(propName)) {
+        continue;
+      }
+      scanStyleValueForNumericUnit(propName, prop.value as AstNode);
+    }
+  }
+
+  function scanStyleExpr(expr: AstNode): void {
+    const unwrapped = unwrapParens(expr);
+    if (unwrapped.type === "ObjectExpression") {
+      scanStyleObjectLiteral(unwrapped);
+      return;
+    }
+    if (unwrapped.type === "ArrowFunctionExpression" || unwrapped.type === "FunctionExpression") {
+      if (unwrapped.body?.type !== "BlockStatement") {
+        scanStyleExpr(unwrapped.body as AstNode);
+      }
+      return;
+    }
+    if (unwrapped.type === "ConditionalExpression") {
+      scanStyleExpr(unwrapped.consequent as AstNode);
+      scanStyleExpr(unwrapped.alternate as AstNode);
+    }
+  }
+
+  function visit(node: AstNode, parent: AstNode | null, inReactiveThunk: boolean): void {
+    if (isPureTsTypeNode(node)) return;
+
     // Track lexical variable declarations so we can detect snapshot reads
     // (`const v = sig.get(); return <div>{v}</div>`) and shadowing.
-    if (ts.isVariableDeclaration(node)) {
-      if (node.initializer) {
-        visit(node.initializer, inReactiveThunk);
+    if (node.type === "VariableDeclarator") {
+      if (node.init) {
+        visit(node.init as AstNode, node, inReactiveThunk);
       }
       const names: string[] = [];
-      collectBindingNames(node.name, names);
+      collectBindingNames(node.id as AstNode, names);
       const isSnapshot =
         !inReactiveThunk &&
-        node.initializer !== undefined &&
-        exprContainsEagerSignalRead(node.initializer);
+        node.init != null &&
+        exprContainsEagerSignalRead(node.init as AstNode);
       for (const n of names) {
         setBinding(n, isSnapshot ? "snapshot" : "normal");
       }
@@ -459,154 +604,106 @@ export function checkSource(src: string, file = "<memory>.tsx"): Diagnostic[] {
     // Rule: state-in-reactive-thunk (`signal()` / `computed()` inside `{() => ...}`)
     if (
       inReactiveThunk &&
-      ts.isCallExpression(node) &&
-      ts.isIdentifier(node.expression) &&
-      (node.expression.text === "signal" || node.expression.text === "computed") &&
-      lookupBinding(node.expression.text) === undefined
+      node.type === "CallExpression" &&
+      node.callee?.type === "Identifier" &&
+      (node.callee.name === "signal" || node.callee.name === "computed") &&
+      lookupBinding(node.callee.name as string) === undefined
     ) {
       report(
         "state-in-reactive-thunk",
         node,
-        node.getText(sourceFile).trim(),
-        `Creating \`${node.expression.text}()\` inside a reactive JSX thunk recreates state on every update. Move it to component setup scope.`,
+        getText(node).trim(),
+        `Creating \`${node.callee.name}()\` inside a reactive JSX thunk recreates state on every update. Move it to component setup scope.`,
       );
     }
 
     // Rule: write-in-computed (`.set(x)` / `.update(fn)` inside `computed(() => ...)`)
     if (
-      ts.isCallExpression(node) &&
-      ts.isIdentifier(node.expression) &&
-      node.expression.text === "computed" &&
-      node.arguments.length >= 1 &&
+      node.type === "CallExpression" &&
+      node.callee?.type === "Identifier" &&
+      node.callee.name === "computed" &&
+      (node.arguments as AstNode[]).length >= 1 &&
       lookupBinding("computed") === undefined
     ) {
-      const arg0 = unwrapParens(node.arguments[0]);
-      if (ts.isArrowFunction(arg0) || ts.isFunctionExpression(arg0)) {
-        scanWriteInComputed(arg0.body);
+      const arg0 = unwrapParens((node.arguments as AstNode[])[0]);
+      if (arg0.type === "ArrowFunctionExpression" || arg0.type === "FunctionExpression") {
+        scanWriteInComputed(arg0.body as AstNode);
       }
     }
 
-    function visitJsxChildExpr(expr: ts.Expression): boolean {
+    function visitJsxChildExpr(expr: AstNode, exprParent: AstNode): boolean {
       const unwrapped = unwrapParens(expr);
       if (
-        (ts.isArrowFunction(unwrapped) || ts.isFunctionExpression(unwrapped)) &&
-        unwrapped.parameters.length === 0
+        (unwrapped.type === "ArrowFunctionExpression" || unwrapped.type === "FunctionExpression") &&
+        (unwrapped.params as AstNode[]).length === 0
       ) {
         pushScope();
-        visit(unwrapped.body, true);
+        visit(unwrapped.body as AstNode, unwrapped, true);
         popScope();
         return true;
       }
-      if (ts.isConditionalExpression(unwrapped)) {
-        visit(unwrapped.condition, inReactiveThunk);
-        if (!visitJsxChildExpr(unwrapped.whenTrue)) {
-          visit(unwrapped.whenTrue, inReactiveThunk);
+      if (unwrapped.type === "ConditionalExpression") {
+        visit(unwrapped.test as AstNode, unwrapped, inReactiveThunk);
+        if (!visitJsxChildExpr(unwrapped.consequent as AstNode, unwrapped)) {
+          visit(unwrapped.consequent as AstNode, unwrapped, inReactiveThunk);
         }
-        if (!visitJsxChildExpr(unwrapped.whenFalse)) {
-          visit(unwrapped.whenFalse, inReactiveThunk);
+        if (!visitJsxChildExpr(unwrapped.alternate as AstNode, unwrapped)) {
+          visit(unwrapped.alternate as AstNode, unwrapped, inReactiveThunk);
         }
         return true;
       }
       if (
-        ts.isBinaryExpression(unwrapped) &&
-        (unwrapped.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken ||
-          unwrapped.operatorToken.kind === ts.SyntaxKind.BarBarToken ||
-          unwrapped.operatorToken.kind === ts.SyntaxKind.QuestionQuestionToken)
+        unwrapped.type === "LogicalExpression" &&
+        (unwrapped.operator === "&&" || unwrapped.operator === "||" || unwrapped.operator === "??")
       ) {
-        visit(unwrapped.left, inReactiveThunk);
-        if (!visitJsxChildExpr(unwrapped.right)) {
-          visit(unwrapped.right, inReactiveThunk);
+        visit(unwrapped.left as AstNode, unwrapped, inReactiveThunk);
+        if (!visitJsxChildExpr(unwrapped.right as AstNode, unwrapped)) {
+          visit(unwrapped.right as AstNode, unwrapped, inReactiveThunk);
         }
         return true;
       }
+      void exprParent;
       return false;
     }
 
-    function scanStyleValueForNumericUnit(propName: string, valueExpr: ts.Expression): void {
-      const unwrapped = unwrapParens(valueExpr);
-      const literal = getNonZeroNumericLiteral(unwrapped);
-      if (literal !== null) {
-        report(
-          "numeric-style-unit",
-          unwrapped,
-          `${propName}: ${literal}`,
-          `Numeric style value \`${propName}: ${literal}\` has no implicit \`px\` unit in underreact. Use a string with explicit units (e.g. \`"${literal}px"\`).`,
-        );
-        return;
-      }
-      if (ts.isConditionalExpression(unwrapped)) {
-        scanStyleValueForNumericUnit(propName, unwrapped.whenTrue);
-        scanStyleValueForNumericUnit(propName, unwrapped.whenFalse);
-      }
-    }
-
-    function scanStyleObjectLiteral(obj: ts.ObjectLiteralExpression): void {
-      for (const prop of obj.properties) {
-        if (!ts.isPropertyAssignment(prop)) continue;
-        const propName = getPropertyNameText(prop.name, sourceFile);
-        if (!propName || propName.startsWith("--") || UNITLESS_CSS_PROPS.has(propName)) {
-          continue;
-        }
-        scanStyleValueForNumericUnit(propName, prop.initializer);
-      }
-    }
-
-    function scanStyleExpr(expr: ts.Expression): void {
-      const unwrapped = unwrapParens(expr);
-      if (ts.isObjectLiteralExpression(unwrapped)) {
-        scanStyleObjectLiteral(unwrapped);
-        return;
-      }
-      if (ts.isArrowFunction(unwrapped) || ts.isFunctionExpression(unwrapped)) {
-        if (!ts.isBlock(unwrapped.body)) {
-          scanStyleExpr(unwrapped.body);
-        }
-        return;
-      }
-      if (ts.isConditionalExpression(unwrapped)) {
-        scanStyleExpr(unwrapped.whenTrue);
-        scanStyleExpr(unwrapped.whenFalse);
-      }
-    }
-
-    if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
-      const tagName = node.tagName.getText(sourceFile);
+    if (node.type === "JSXOpeningElement") {
+      const tagName = getText(node.name as AstNode);
       if (isIntrinsicTagName(tagName)) {
         const isSvgTag = SVG_TAGS.has(tagName);
+        const attributes = node.attributes as AstNode[];
         let inputType: string | "dynamic" | null = null;
         if (tagName === "input") {
-          for (const prop of node.attributes.properties) {
-            if (!ts.isJsxAttribute(prop) || prop.name.getText(sourceFile) !== "type") {
+          for (const prop of attributes) {
+            if (prop.type !== "JSXAttribute" || getText(prop.name as AstNode) !== "type") {
               continue;
             }
-            if (!prop.initializer) {
+            if (!prop.value) {
               inputType = null;
-            } else if (ts.isStringLiteral(prop.initializer)) {
-              inputType = prop.initializer.text.toLowerCase();
+            } else if (prop.value.type === "Literal" && typeof prop.value.value === "string") {
+              inputType = prop.value.value.toLowerCase();
             } else if (
-              ts.isJsxExpression(prop.initializer) &&
-              prop.initializer.expression &&
-              ts.isStringLiteral(unwrapParens(prop.initializer.expression))
+              prop.value.type === "JSXExpressionContainer" &&
+              prop.value.expression?.type !== "JSXEmptyExpression"
             ) {
-              inputType = (unwrapParens(prop.initializer.expression) as ts.StringLiteral).text.toLowerCase();
+              const inner = unwrapParens(prop.value.expression as AstNode);
+              if (inner.type === "Literal" && typeof inner.value === "string") {
+                inputType = inner.value.toLowerCase();
+              } else {
+                inputType = "dynamic";
+              }
             } else {
               inputType = "dynamic";
             }
           }
         }
 
-        for (const prop of node.attributes.properties) {
-          if (!ts.isJsxAttribute(prop)) continue;
-          const attrName = prop.name.getText(sourceFile);
+        for (const prop of attributes) {
+          if (prop.type !== "JSXAttribute") continue;
+          const attrName = getText(prop.name as AstNode);
 
           const leftoverMsg = REACT_LEFTOVER_PROPS.get(attrName);
           if (leftoverMsg) {
-            report(
-              "react-leftover-prop",
-              prop.name,
-              prop.getText(sourceFile).trim(),
-              leftoverMsg,
-            );
+            report("react-leftover-prop", prop.name as AstNode, getText(prop).trim(), leftoverMsg);
           }
 
           if (isSvgTag) {
@@ -614,8 +711,8 @@ export function checkSource(src: string, file = "<memory>.tsx"): Diagnostic[] {
             if (kebab) {
               report(
                 "svg-camelcase-attr",
-                prop.name,
-                prop.getText(sourceFile).trim(),
+                prop.name as AstNode,
+                getText(prop).trim(),
                 `SVG attribute \`${attrName}\` is React camelCase and will be ignored by the DOM. Use \`${kebab}\` instead.`,
               );
             }
@@ -630,8 +727,8 @@ export function checkSource(src: string, file = "<memory>.tsx"): Diagnostic[] {
             ) {
               report(
                 "text-input-onchange",
-                prop.name,
-                prop.getText(sourceFile).trim(),
+                prop.name as AstNode,
+                getText(prop).trim(),
                 `Use \`onInput\` instead of \`onChange\` for live text updates on \`<${tagName}>\` (\`onChange\` only fires on blur).`,
               );
             }
@@ -639,46 +736,48 @@ export function checkSource(src: string, file = "<memory>.tsx"): Diagnostic[] {
 
           if (
             attrName === "style" &&
-            prop.initializer &&
-            ts.isJsxExpression(prop.initializer) &&
-            prop.initializer.expression
+            prop.value?.type === "JSXExpressionContainer" &&
+            prop.value.expression?.type !== "JSXEmptyExpression"
           ) {
-            scanStyleExpr(prop.initializer.expression);
+            scanStyleExpr(prop.value.expression as AstNode);
           }
         }
       }
     }
 
-    if (ts.isJsxExpression(node) && node.expression) {
-      const expr = node.expression;
-      const parentAttr = ts.isJsxAttribute(node.parent) ? node.parent : null;
-      const attrName = parentAttr ? parentAttr.name.getText(sourceFile) : "";
+    if (
+      node.type === "JSXExpressionContainer" &&
+      node.expression &&
+      node.expression.type !== "JSXEmptyExpression"
+    ) {
+      const expr = node.expression as AstNode;
+      const attrName = parent?.type === "JSXAttribute" ? getText(parent.name as AstNode) : "";
       const isEventOrRef =
         attrName === "ref" || (attrName.startsWith("on") && attrName.length > 2);
 
       if (!inReactiveThunk) {
-        scanTopLevelExpr(expr, expr.getText(sourceFile).trim());
+        scanTopLevelExpr(expr, node, getText(expr).trim());
       }
 
-      if (!isEventOrRef && visitJsxChildExpr(expr)) {
+      if (!isEventOrRef && visitJsxChildExpr(expr, node)) {
         return;
       }
     }
 
-    if (ts.isJsxSpreadAttribute(node)) {
+    if (node.type === "JSXSpreadAttribute" && node.argument) {
       if (!inReactiveThunk) {
-        scanTopLevelExpr(node.expression, node.expression.getText(sourceFile).trim());
+        scanTopLevelExpr(node.argument as AstNode, node, getText(node.argument as AstNode).trim());
       }
     }
 
-    if (ts.isReturnStatement(node) && node.expression) {
-      const unwrapped = unwrapParens(node.expression);
+    if (node.type === "ReturnStatement" && node.argument) {
+      const unwrapped = unwrapParens(node.argument as AstNode);
       if (
-        (ts.isArrowFunction(unwrapped) || ts.isFunctionExpression(unwrapped)) &&
-        unwrapped.parameters.length === 0
+        (unwrapped.type === "ArrowFunctionExpression" || unwrapped.type === "FunctionExpression") &&
+        (unwrapped.params as AstNode[]).length === 0
       ) {
         pushScope();
-        visit(unwrapped.body, true);
+        visit(unwrapped.body as AstNode, unwrapped, true);
         popScope();
         return;
       }
@@ -688,36 +787,37 @@ export function checkSource(src: string, file = "<memory>.tsx"): Diagnostic[] {
     // resets inReactiveThunk unless entered as a zero-arg JSX reactive thunk above.
     if (isFunctionBoundary(node)) {
       pushScope();
-      registerParams(node as ts.FunctionLikeDeclarationBase);
-      if (ts.isArrowFunction(node) && !ts.isBlock(node.body)) {
-        const unwrappedBody = unwrapParens(node.body);
+      registerParams(node);
+      if (node.type === "ArrowFunctionExpression" && node.body?.type !== "BlockStatement") {
+        const unwrappedBody = unwrapParens(node.body as AstNode);
         if (
-          (ts.isArrowFunction(unwrappedBody) || ts.isFunctionExpression(unwrappedBody)) &&
-          unwrappedBody.parameters.length === 0
+          (unwrappedBody.type === "ArrowFunctionExpression" ||
+            unwrappedBody.type === "FunctionExpression") &&
+          (unwrappedBody.params as AstNode[]).length === 0
         ) {
           pushScope();
-          visit(unwrappedBody.body, true);
+          visit(unwrappedBody.body as AstNode, unwrappedBody, true);
           popScope();
           popScope();
           return;
         }
       }
-      ts.forEachChild(node, (child) => visit(child, false));
+      forEachChild(node, (child) => visit(child, node, false));
       popScope();
       return;
     }
 
-    if (ts.isBlock(node)) {
+    if (node.type === "BlockStatement") {
       pushScope();
-      ts.forEachChild(node, (child) => visit(child, inReactiveThunk));
+      forEachChild(node, (child) => visit(child, node, inReactiveThunk));
       popScope();
       return;
     }
 
-    ts.forEachChild(node, (child) => visit(child, inReactiveThunk));
+    forEachChild(node, (child) => visit(child, node, inReactiveThunk));
   }
 
-  visit(sourceFile, false);
+  visit(program, null, false);
   return diagnostics;
 }
 

@@ -1,8 +1,9 @@
-import { render, screen } from './testUtils';
+import { signal } from 'underreact';
 import { describe, it, expect, vi } from 'vitest';
 
 import ArticleList from '../components/ArticleList';
 import type { Article } from '../types';
+import { render, screen } from './testUtils';
 
 function article(overrides: Partial<Article> = {}): Article {
   return {
@@ -40,6 +41,35 @@ function renderList(a: Article, hideFeedName = false) {
 }
 
 describe('article row title', () => {
+  it('preserves keyed rows when articles update and reorder, while refreshing their contents', () => {
+    const first = article();
+    const second = article({ id: 'a2', title: 'Second article' });
+    const articles = signal([first, second]);
+    const onSelect = vi.fn();
+    const { container } = render(
+      <ArticleList
+        articles={articles}
+        selectedArticle={null}
+        onSelectArticle={onSelect}
+        loading={false}
+        onRefresh={vi.fn()}
+        onPlay={vi.fn()}
+        currentEpisode={null}
+        isPlaying={false}
+        isBuffering={false}
+      />,
+    );
+    const rows = Array.from(container.querySelectorAll('[data-id]'));
+    const updated = { ...first, isStarred: true, titleZh: '更新后的标题' };
+    articles.set([second, updated]);
+
+    expect(Array.from(container.querySelectorAll('[data-id]'))).toEqual([rows[1], rows[0]]);
+    expect(rows.every((row) => row.isConnected)).toBe(true);
+    expect(screen.getByText('更新后的标题')).toBeInTheDocument();
+    rows[0].dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    expect(onSelect).toHaveBeenCalledWith(updated);
+  });
+
   it('shows the original when there is no translation', () => {
     renderList(article());
     expect(screen.getByText('Apple unveils M5 chip')).toBeTruthy();

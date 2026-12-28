@@ -19,6 +19,7 @@ import {
   X,
 } from 'lucide';
 import {
+  For,
   computed,
   read,
   signal,
@@ -147,7 +148,10 @@ function ActionMenu(
   };
 
   return (
-    <div ref={(el) => (wrapEl = el as HTMLDivElement | null)} style={{ position: 'relative', display: 'flex' }}>
+    <div
+      ref={(el) => (wrapEl = el as HTMLDivElement | null)}
+      style={{ position: 'relative', display: 'flex' }}
+    >
       <button
         onClick={() => open.update((v) => !v)}
         aria-label="更多操作"
@@ -279,6 +283,28 @@ export default function ArticleReader(
   let aiAbort: AbortController | null = null;
   let contentReqToken = 0;
 
+  // Branches subscribe to identity/primitive fields; object updates keep the reader mounted.
+  const articleId = computed(() => read(article)?.id);
+  const currentArticle = () => read(article)!;
+  const starred = computed(() => Boolean(read(article)?.isStarred));
+  const link = computed(() => read(article)?.link ?? '');
+  const feedName = computed(() => read(article)?.feedName ?? '');
+  const title = computed(() => decodeEntities(read(article)?.title ?? ''));
+  const titleZh = computed(() => read(article)?.titleZh?.trim() ?? '');
+  const hasTitleZh = computed(() => Boolean(titleZh.get()));
+  const author = computed(() => formatAuthor(read(article)?.author ?? ''));
+  const pubDate = computed(() => read(article)?.pubDate ?? '');
+  const pubDateLabel = computed(() => formatMetaDate(pubDate.get()));
+  const updatedAt = computed(() => read(article)?.updatedAt);
+  const updatedLabel = computed(() => {
+    const updated = updatedAt.get();
+    return updated ? formatUpdated(pubDate.get(), updated) : '';
+  });
+  const hasAudio = computed(() => Boolean(read(article)?.audioUrl));
+  const audioDuration = computed(() => read(article)?.audioDuration ?? '');
+  const hasSummary = computed(() => summary.get() !== null);
+  const translationVisible = computed(() => showTranslation.get() && translation.get() !== null);
+
   ctx.watch(textOnly, (v) => {
     localStorage.setItem('text-only', v ? '1' : '0');
   });
@@ -290,7 +316,7 @@ export default function ArticleReader(
 
   // Reset per-article state and fetch RSS body when article.id changes.
   ctx.watch(
-    () => read(article)?.id,
+    articleId,
     () => {
       copyState.set('idle');
       if (copyTimer) clearTimeout(copyTimer);
@@ -497,7 +523,12 @@ export default function ArticleReader(
         key: 'copy',
         icon:
           cs === 'done' ? (
-            <Icon icon={Check} size={menuIcon} strokeWidth={1.5} style={{ color: 'var(--accent)' }} />
+            <Icon
+              icon={Check}
+              size={menuIcon}
+              strokeWidth={1.5}
+              style={{ color: 'var(--accent)' }}
+            />
           ) : (
             <Icon icon={Copy} size={menuIcon} strokeWidth={1.5} />
           ),
@@ -561,8 +592,8 @@ export default function ArticleReader(
   return (
     <>
       {() => {
-        const cur = read(article);
-        if (!cur) {
+        const id = articleId.get();
+        if (!id) {
           if (read(isMobile)) return null;
           return (
             <div
@@ -577,7 +608,15 @@ export default function ArticleReader(
               }}
             >
               <svg width="48" height="48" viewBox="0 0 48 48" fill="none" opacity="0.15">
-                <rect x="8" y="10" width="32" height="28" rx="3" stroke="#141210" stroke-width="2" />
+                <rect
+                  x="8"
+                  y="10"
+                  width="32"
+                  height="28"
+                  rx="3"
+                  stroke="#141210"
+                  stroke-width="2"
+                />
                 <path
                   d="M14 18h20M14 24h20M14 30h12"
                   stroke="#141210"
@@ -593,7 +632,6 @@ export default function ArticleReader(
         }
 
         const mobile = Boolean(read(isMobile));
-        const hasTitleZh = Boolean(cur.titleZh?.trim());
 
         return (
           <div
@@ -651,45 +689,47 @@ export default function ArticleReader(
                 </button>
                 <div style={{ flex: 1 }} />
                 <button
-                  onClick={() => onToggleStar(cur)}
-                  aria-label={cur.isStarred ? '取消收藏' : '收藏'}
-                  style={{
+                  onClick={() => onToggleStar(currentArticle())}
+                  aria-label={() => (starred.get() ? '取消收藏' : '收藏')}
+                  style={() => ({
                     background: 'none',
                     border: 'none',
                     cursor: 'pointer',
-                    color: cur.isStarred ? '#F5C518' : 'var(--text-tertiary)',
+                    color: starred.get() ? '#F5C518' : 'var(--text-tertiary)',
                     display: 'flex',
                     alignItems: 'center',
                     padding: '6px',
                     borderRadius: 'var(--radius-sm)',
-                  }}
+                  })}
                 >
                   <Icon
                     icon={Star}
                     size={18}
                     strokeWidth={1.5}
-                    style={{ fill: cur.isStarred ? '#F5C518' : 'none' }}
+                    style={() => ({ fill: starred.get() ? '#F5C518' : 'none' })}
                   />
                 </button>
                 <ActionMenu items={menuItems} iconSize={18} />
-                {cur.link && (
-                  <a
-                    href={cur.link}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    aria-label="原文"
-                    title="原文"
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      color: 'var(--accent)',
-                      textDecoration: 'none',
-                      padding: '6px',
-                    }}
-                  >
-                    <Icon icon={ExternalLink} size={18} strokeWidth={1.5} />
-                  </a>
-                )}
+                {() =>
+                  link.get() ? (
+                    <a
+                      href={link}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      aria-label="原文"
+                      title="原文"
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        color: 'var(--accent)',
+                        textDecoration: 'none',
+                        padding: '6px',
+                      }}
+                    >
+                      <Icon icon={ExternalLink} size={18} strokeWidth={1.5} />
+                    </a>
+                  ) : null
+                }
               </div>
             )}
 
@@ -701,47 +741,51 @@ export default function ArticleReader(
                 padding: mobile ? '24px 20px 72px' : '48px clamp(28px, 5%, 56px) 80px',
               })}
             >
-              {cur.feedName && (
-                <div
-                  style={{
-                    fontSize: 'var(--text-xs)',
-                    fontWeight: 'var(--weight-semibold)',
-                    letterSpacing: '0.08em',
-                    textTransform: 'uppercase',
-                    color: 'var(--accent)',
-                    marginBottom: '12px',
-                  }}
-                >
-                  {cur.feedName}
-                </div>
-              )}
+              {() =>
+                feedName.get() ? (
+                  <div
+                    style={{
+                      fontSize: 'var(--text-xs)',
+                      fontWeight: 'var(--weight-semibold)',
+                      letterSpacing: '0.08em',
+                      textTransform: 'uppercase',
+                      color: 'var(--accent)',
+                      marginBottom: '12px',
+                    }}
+                  >
+                    {feedName}
+                  </div>
+                ) : null
+              }
 
               <h1
-                style={{
+                style={() => ({
                   fontFamily: 'var(--font-serif)',
                   fontSize: mobile ? 'var(--text-display)' : 'clamp(22px, 3vw, 28px)',
                   fontWeight: 'var(--weight-semibold)',
                   lineHeight: 1.32,
                   color: 'var(--text-primary)',
-                  marginBottom: hasTitleZh ? '6px' : '12px',
+                  marginBottom: hasTitleZh.get() ? '6px' : '12px',
                   letterSpacing: '-0.02em',
-                }}
+                })}
               >
-                {decodeEntities(cur.titleZh?.trim() || cur.title)}
+                {() => decodeEntities(titleZh.get()) || title.get()}
               </h1>
-              {hasTitleZh && (
-                <div
-                  style={{
-                    fontSize: mobile ? 'var(--text-md)' : 'var(--text-prose)',
-                    lineHeight: 1.5,
-                    color: 'var(--text-secondary)',
-                    opacity: 0.85,
-                    marginBottom: '12px',
-                  }}
-                >
-                  {decodeEntities(cur.title)}
-                </div>
-              )}
+              {() =>
+                hasTitleZh.get() ? (
+                  <div
+                    style={{
+                      fontSize: mobile ? 'var(--text-md)' : 'var(--text-prose)',
+                      lineHeight: 1.5,
+                      color: 'var(--text-secondary)',
+                      opacity: 0.85,
+                      marginBottom: '12px',
+                    }}
+                  >
+                    {title}
+                  </div>
+                ) : null
+              }
 
               {/* Meta */}
               <div
@@ -766,34 +810,43 @@ export default function ArticleReader(
                     flex: '1 1 auto',
                   }}
                 >
-                  {cur.author && (
-                    <span
-                      title={formatAuthor(cur.author)}
-                      style={{
-                        fontSize: 'var(--text-md)',
-                        color: 'var(--text-secondary)',
-                        fontWeight: 'var(--weight-medium)',
-                        letterSpacing: '0.01em',
-                        minWidth: 0,
-                        flexShrink: 100,
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                        whiteSpace: 'nowrap',
-                      }}
-                    >
-                      {formatAuthor(cur.author)}
-                    </span>
-                  )}
-                  {formatMetaDate(cur.pubDate) && (
-                    <span title={formatFullDate(cur.pubDate)} style={metaDateStyle}>
-                      {formatMetaDate(cur.pubDate)}
-                    </span>
-                  )}
-                  {cur.updatedAt && formatUpdated(cur.pubDate, cur.updatedAt) && (
-                    <span title={`内容更新于 ${formatFullDate(cur.updatedAt)}`} style={metaDateStyle}>
-                      更新于 {formatUpdated(cur.pubDate, cur.updatedAt)}
-                    </span>
-                  )}
+                  {() =>
+                    author.get() ? (
+                      <span
+                        title={author}
+                        style={{
+                          fontSize: 'var(--text-md)',
+                          color: 'var(--text-secondary)',
+                          fontWeight: 'var(--weight-medium)',
+                          letterSpacing: '0.01em',
+                          minWidth: 0,
+                          flexShrink: 100,
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          whiteSpace: 'nowrap',
+                        }}
+                      >
+                        {author}
+                      </span>
+                    ) : null
+                  }
+                  {() =>
+                    pubDateLabel.get() ? (
+                      <span title={() => formatFullDate(pubDate.get())} style={metaDateStyle}>
+                        {pubDateLabel}
+                      </span>
+                    ) : null
+                  }
+                  {() =>
+                    updatedLabel.get() ? (
+                      <span
+                        title={() => `内容更新于 ${formatFullDate(updatedAt.get()!)}`}
+                        style={metaDateStyle}
+                      >
+                        更新于 {updatedLabel}
+                      </span>
+                    ) : null
+                  }
                 </div>
 
                 {!mobile && (
@@ -807,43 +860,45 @@ export default function ArticleReader(
                     }}
                   >
                     <button
-                      onClick={() => onToggleStar(cur)}
-                      title={cur.isStarred ? '取消收藏' : '收藏'}
-                      style={{
+                      onClick={() => onToggleStar(currentArticle())}
+                      title={() => (starred.get() ? '取消收藏' : '收藏')}
+                      style={() => ({
                         background: 'none',
                         border: 'none',
                         cursor: 'pointer',
-                        color: cur.isStarred ? '#F5C518' : 'var(--text-tertiary)',
+                        color: starred.get() ? '#F5C518' : 'var(--text-tertiary)',
                         display: 'flex',
                         alignItems: 'center',
                         padding: '4px',
                         borderRadius: 'var(--radius-sm)',
                         transition: 'color 0.15s',
-                      }}
+                      })}
                       className="hover-star"
                     >
                       <Icon
                         icon={Star}
                         size={15}
                         strokeWidth={1.5}
-                        style={{ fill: cur.isStarred ? '#F5C518' : 'none' }}
+                        style={() => ({ fill: starred.get() ? '#F5C518' : 'none' })}
                       />
                     </button>
                     <ActionMenu items={menuItems} iconSize={15} />
-                    {cur.link && (
-                      <div
-                        style={{
-                          width: '1px',
-                          height: '16px',
-                          background: 'var(--border)',
-                          margin: '0 2px',
-                          flexShrink: 0,
-                        }}
-                      />
-                    )}
+                    {() =>
+                      link.get() ? (
+                        <div
+                          style={{
+                            width: '1px',
+                            height: '16px',
+                            background: 'var(--border)',
+                            margin: '0 2px',
+                            flexShrink: 0,
+                          }}
+                        />
+                      ) : null
+                    }
                     {() => {
                       const fc = fullContent.get();
-                      if (cur.link && !fc) {
+                      if (link.get() && !fc) {
                         return (
                           <button
                             onClick={() => void handleFetchFull()}
@@ -910,38 +965,40 @@ export default function ArticleReader(
                       }
                       return null;
                     }}
-                    {cur.link && (
-                      <a
-                        href={cur.link}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        style={{
-                          ...textActionStyle,
-                          color: 'var(--accent)',
-                          padding: '4px 10px',
-                          borderRadius: 'var(--radius-md)',
-                        }}
-                        className="hover-bg"
-                      >
-                        <svg width="11" height="11" viewBox="0 0 12 12" fill="none">
-                          <path
-                            d="M2 10L10 2M10 2H5M10 2v5"
-                            stroke="currentColor"
-                            stroke-width="1.5"
-                            stroke-linecap="round"
-                            stroke-linejoin="round"
-                          />
-                        </svg>
-                        原文
-                      </a>
-                    )}
+                    {() =>
+                      link.get() ? (
+                        <a
+                          href={link}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          style={{
+                            ...textActionStyle,
+                            color: 'var(--accent)',
+                            padding: '4px 10px',
+                            borderRadius: 'var(--radius-md)',
+                          }}
+                          className="hover-bg"
+                        >
+                          <svg width="11" height="11" viewBox="0 0 12 12" fill="none">
+                            <path
+                              d="M2 10L10 2M10 2H5M10 2v5"
+                              stroke="currentColor"
+                              stroke-width="1.5"
+                              stroke-linecap="round"
+                              stroke-linejoin="round"
+                            />
+                          </svg>
+                          原文
+                        </a>
+                      ) : null
+                    }
                   </div>
                 )}
 
                 {mobile &&
                   (() => {
                     const fc = fullContent.get();
-                    if (cur.link && !fc) {
+                    if (link.get() && !fc) {
                       return (
                         <button
                           onClick={() => void handleFetchFull()}
@@ -1017,111 +1074,111 @@ export default function ArticleReader(
               </div>
 
               {/* Podcast play button */}
-              {cur.audioUrl && (
-                <div
-                  style={{
-                    marginBottom: '28px',
-                    padding: '14px 16px',
-                    background: 'var(--bg-surface-subtle)',
-                    borderRadius: 'var(--radius-lg)',
-                    border: '1px solid var(--border-light)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '10px',
-                  }}
-                >
-                  <Icon
-                    icon={Mic}
-                    size={14}
-                    strokeWidth={2}
-                    style={{ color: 'var(--accent-light)', flexShrink: 0 }}
-                  />
-                  <span
+              {() =>
+                hasAudio.get() ? (
+                  <div
                     style={{
-                      fontSize: 'var(--text-sm)',
-                      color: 'var(--text-tertiary)',
-                      fontWeight: 'var(--weight-medium)',
-                    }}
-                  >
-                    播客{cur.audioDuration ? ` · ${cur.audioDuration}` : ''}
-                  </span>
-                  <button
-                    onClick={() => onPlay(cur)}
-                    style={{
-                      marginLeft: 'auto',
+                      marginBottom: '28px',
+                      padding: '14px 16px',
+                      background: 'var(--bg-surface-subtle)',
+                      borderRadius: 'var(--radius-lg)',
+                      border: '1px solid var(--border-light)',
                       display: 'flex',
                       alignItems: 'center',
-                      gap: '4px',
-                      fontSize: 'var(--text-sm)',
-                      fontWeight: 'var(--weight-medium)',
-                      color: 'var(--accent)',
-                      padding: '6px 12px',
-                      borderRadius: 'var(--radius-md)',
-                      border: '1px solid var(--accent)',
-                      background: 'none',
-                      cursor: 'pointer',
-                      transition: 'background 0.12s',
-                      flexShrink: 0,
+                      gap: '10px',
                     }}
-                    className="hover-bg"
                   >
-                    {() => {
-                      const isCur = read(currentEpisode)?.id === cur.id;
-                      if (isCur && read(isBuffering)) {
+                    <Icon
+                      icon={Mic}
+                      size={14}
+                      strokeWidth={2}
+                      style={{ color: 'var(--accent-light)', flexShrink: 0 }}
+                    />
+                    <span
+                      style={{
+                        fontSize: 'var(--text-sm)',
+                        color: 'var(--text-tertiary)',
+                        fontWeight: 'var(--weight-medium)',
+                      }}
+                    >
+                      播客{() => (audioDuration.get() ? ` · ${audioDuration.get()}` : '')}
+                    </span>
+                    <button
+                      onClick={() => onPlay(currentArticle())}
+                      style={{
+                        marginLeft: 'auto',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '4px',
+                        fontSize: 'var(--text-sm)',
+                        fontWeight: 'var(--weight-medium)',
+                        color: 'var(--accent)',
+                        padding: '6px 12px',
+                        borderRadius: 'var(--radius-md)',
+                        border: '1px solid var(--accent)',
+                        background: 'none',
+                        cursor: 'pointer',
+                        transition: 'background 0.12s',
+                        flexShrink: 0,
+                      }}
+                      className="hover-bg"
+                    >
+                      {() => {
+                        const isCur = read(currentEpisode)?.id === id;
+                        if (isCur && read(isBuffering)) {
+                          return (
+                            <>
+                              <Icon
+                                icon={Loader2}
+                                size={11}
+                                strokeWidth={2}
+                                style={{ animation: 'spin 0.8s linear infinite' }}
+                              />{' '}
+                              加载中
+                            </>
+                          );
+                        }
+                        if (isCur && read(isPlaying)) {
+                          return (
+                            <>
+                              <Icon icon={Pause} size={11} strokeWidth={2} /> 暂停
+                            </>
+                          );
+                        }
+                        if (isCur || canResume.get()) {
+                          return (
+                            <>
+                              <Icon icon={Play} size={11} strokeWidth={2} /> 继续
+                            </>
+                          );
+                        }
                         return (
                           <>
-                            <Icon
-                              icon={Loader2}
-                              size={11}
-                              strokeWidth={2}
-                              style={{ animation: 'spin 0.8s linear infinite' }}
-                            />{' '}
-                            加载中
+                            <Icon icon={Play} size={11} strokeWidth={2} /> 播放
                           </>
                         );
-                      }
-                      if (isCur && read(isPlaying)) {
-                        return (
-                          <>
-                            <Icon icon={Pause} size={11} strokeWidth={2} /> 暂停
-                          </>
-                        );
-                      }
-                      if (isCur || canResume.get()) {
-                        return (
-                          <>
-                            <Icon icon={Play} size={11} strokeWidth={2} /> 继续
-                          </>
-                        );
-                      }
-                      return (
-                        <>
-                          <Icon icon={Play} size={11} strokeWidth={2} /> 播放
-                        </>
-                      );
-                    }}
-                  </button>
-                </div>
-              )}
+                      }}
+                    </button>
+                  </div>
+                ) : null
+              }
 
-              {() => {
-                const sum = summary.get();
-                return sum ? (
+              {() =>
+                hasSummary.get() ? (
                   <AISummaryBlock
-                    state={sum}
+                    state={summary}
                     onClose={() => summary.set(null)}
                     onRetry={() => void runAI('summary')}
                   />
-                ) : null;
-              }}
+                ) : null
+              }
 
               {/* Content */}
               {() => {
-                const tr = translation.get();
-                if (showTranslation.get() && tr) {
+                if (translationVisible.get()) {
                   return (
                     <TranslationView
-                      state={tr}
+                      state={translation}
                       onShowOriginal={() => showTranslation.set(false)}
                       onRetry={() => void runAI('translation')}
                     />
@@ -1183,16 +1240,14 @@ export default function ArticleReader(
                 }
                 const raw = rawContent.get();
                 const hasHtml = /<[a-z][\s\S]*>/i.test(raw);
+                const withAudio = hasAudio.get();
                 if (hasHtml) {
-                  const html = textOnly.get()
-                    ? stripMedia(sanitizeHtml(raw))
-                    : sanitizeHtml(raw);
-                  const hasAudio = Boolean(cur.audioUrl);
+                  const html = textOnly.get() ? stripMedia(sanitizeHtml(raw)) : sanitizeHtml(raw);
                   return (
                     <div
                       ref={(el) => {
                         contentEl = el as HTMLDivElement | null;
-                        if (contentEl) applyHtmlBody(contentEl, html, hasAudio);
+                        if (contentEl) applyHtmlBody(contentEl, html, withAudio);
                       }}
                       className="rss-article"
                       style={articleContentStyle}
@@ -1201,12 +1256,16 @@ export default function ArticleReader(
                   );
                 }
                 return (
-                  <div className="rss-article" style={articleContentStyle} onClick={handleBodyClick}>
+                  <div
+                    className="rss-article"
+                    style={articleContentStyle}
+                    onClick={handleBodyClick}
+                  >
                     {decodeEntities(raw)
                       .split('\n')
                       .filter(Boolean)
                       .map((p) => (
-                        <p>{cur.audioUrl ? renderTimestamps(p) : p}</p>
+                        <p>{withAudio ? renderTimestamps(p) : p}</p>
                       ))}
                   </div>
                 );
@@ -1375,7 +1434,7 @@ function sanitizeHtml(html: string): string {
     .replace(/<p[^>]*>(?:\s|&nbsp;|&#160;|<br\s*\/?>)*<\/p>/gi, '');
 }
 
-function AISpinner({ label }: { label: string }) {
+function AISpinner({ label }: { label: MaybeReactive<string> }) {
   return (
     <span
       style={{
@@ -1397,7 +1456,7 @@ function AISpinner({ label }: { label: string }) {
           animation: 'spin 0.8s linear infinite',
         }}
       />
-      {label}
+      {() => read(label)}
     </span>
   );
 }
@@ -1416,14 +1475,18 @@ function AISummaryBlock({
   onClose,
   onRetry,
 }: {
-  state: NonNullable<AIState>;
+  state: MaybeReactive<AIState>;
   onClose: () => void;
   onRetry: () => void;
 }) {
-  const lines = state.text
-    .split('\n')
-    .map((l) => l.trim())
-    .filter(Boolean);
+  const lines = computed(() =>
+    (read(state)?.text ?? '')
+      .split('\n')
+      .map((l) => l.trim())
+      .filter(Boolean),
+  );
+  const initialLoading = computed(() => read(state)?.status === 'loading' && !read(state)?.text);
+  const failed = computed(() => read(state)?.status === 'error');
   return (
     <section
       aria-label="AI 摘要"
@@ -1449,7 +1512,7 @@ function AISummaryBlock({
             fontWeight: 'var(--weight-semibold)',
           }}
         >
-          AI 摘要{state.model ? ` · ${state.model}` : ''}
+          AI 摘要{() => (read(state)?.model ? ` · ${read(state)?.model}` : '')}
         </span>
         <button
           onClick={onClose}
@@ -1469,30 +1532,42 @@ function AISummaryBlock({
           <Icon icon={X} size={14} strokeWidth={1.5} />
         </button>
       </div>
-      {state.status === 'loading' && !state.text ? (
-        <AISpinner label="生成中…" />
-      ) : (
-        <div style={{ fontSize: 'var(--text-lg)', lineHeight: 1.75, color: 'var(--text-primary)' }}>
-          {lines.map((line) =>
-            /^[-•·]\s*/.test(line) ? (
-              <div style={{ display: 'flex', gap: '10px', margin: '6px 0' }}>
-                <span style={{ color: 'var(--text-tertiary)', flexShrink: 0 }}>•</span>
-                <span>{line.replace(/^[-•·]\s*/, '')}</span>
-              </div>
-            ) : (
-              <p style={{ margin: '0 0 8px' }}>{line}</p>
-            ),
-          )}
-        </div>
-      )}
-      {state.status === 'error' && (
-        <div style={{ fontSize: 'var(--text-md)', color: 'var(--text-tertiary)', marginTop: '6px' }}>
-          {state.error}
-          <button onClick={onRetry} style={{ ...aiSmallButton, marginLeft: '8px' }}>
-            重试
-          </button>
-        </div>
-      )}
+      {() =>
+        initialLoading.get() ? (
+          <AISpinner label="生成中…" />
+        ) : (
+          <div
+            style={{ fontSize: 'var(--text-lg)', lineHeight: 1.75, color: 'var(--text-primary)' }}
+          >
+            <For each={lines} key={(_, index) => index}>
+              {(line) => {
+                const bullet = computed(() => /^[-•·]\s*/.test(line.get()));
+                return () =>
+                  bullet.get() ? (
+                    <div style={{ display: 'flex', gap: '10px', margin: '6px 0' }}>
+                      <span style={{ color: 'var(--text-tertiary)', flexShrink: 0 }}>•</span>
+                      <span>{() => line.get().replace(/^[-•·]\s*/, '')}</span>
+                    </div>
+                  ) : (
+                    <p style={{ margin: '0 0 8px' }}>{line}</p>
+                  );
+              }}
+            </For>
+          </div>
+        )
+      }
+      {() =>
+        failed.get() ? (
+          <div
+            style={{ fontSize: 'var(--text-md)', color: 'var(--text-tertiary)', marginTop: '6px' }}
+          >
+            {() => read(state)?.error}
+            <button onClick={onRetry} style={{ ...aiSmallButton, marginLeft: '8px' }}>
+              重试
+            </button>
+          </div>
+        ) : null
+      }
     </section>
   );
 }
@@ -1502,11 +1577,13 @@ function TranslationView({
   onShowOriginal,
   onRetry,
 }: {
-  state: NonNullable<AIState>;
+  state: MaybeReactive<AIState>;
   onShowOriginal: () => void;
   onRetry: () => void;
 }) {
-  const paragraphs = aiParagraphs(state.text);
+  const paragraphs = computed(() => aiParagraphs(read(state)?.text ?? ''));
+  const loading = computed(() => read(state)?.status === 'loading');
+  const failed = computed(() => read(state)?.status === 'error');
   return (
     <div>
       <div
@@ -1526,36 +1603,42 @@ function TranslationView({
           style={{ color: 'var(--accent-light)', flexShrink: 0 }}
         />
         <span style={{ fontWeight: 'var(--weight-medium)' }}>
-          译文{state.model ? ` · ${state.model}` : ''}
+          译文{() => (read(state)?.model ? ` · ${read(state)?.model}` : '')}
         </span>
         <button onClick={onShowOriginal} style={{ ...aiSmallButton, marginLeft: 'auto' }}>
           查看原文
         </button>
       </div>
       <div className="rss-article" style={articleContentStyle} lang="zh-CN">
-        {paragraphs.map((p) => (
-          <p>{p}</p>
-        ))}
+        <For each={paragraphs} key={(_, index) => index}>
+          {(paragraph) => <p>{paragraph}</p>}
+        </For>
       </div>
-      {state.status === 'loading' && (
-        <div style={{ padding: '8px 0 20px' }}>
-          <AISpinner label={paragraphs.length ? '翻译中…' : '翻译中，长文需要几分钟…'} />
-        </div>
-      )}
-      {state.status === 'error' && (
-        <div
-          style={{
-            fontSize: 'var(--text-md)',
-            color: 'var(--text-tertiary)',
-            padding: '8px 0 20px',
-          }}
-        >
-          {state.error}
-          <button onClick={onRetry} style={{ ...aiSmallButton, marginLeft: '8px' }}>
-            重试
-          </button>
-        </div>
-      )}
+      {() =>
+        loading.get() ? (
+          <div style={{ padding: '8px 0 20px' }}>
+            <AISpinner
+              label={() => (paragraphs.get().length ? '翻译中…' : '翻译中，长文需要几分钟…')}
+            />
+          </div>
+        ) : null
+      }
+      {() =>
+        failed.get() ? (
+          <div
+            style={{
+              fontSize: 'var(--text-md)',
+              color: 'var(--text-tertiary)',
+              padding: '8px 0 20px',
+            }}
+          >
+            {() => read(state)?.error}
+            <button onClick={onRetry} style={{ ...aiSmallButton, marginLeft: '8px' }}>
+              重试
+            </button>
+          </div>
+        ) : null
+      }
     </div>
   );
 }

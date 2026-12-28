@@ -79,7 +79,10 @@ export function Dialog(props: DialogProps, ctx: Context): null {
       container: props.container,
       lockScroll,
       restoreFocus,
-      onEscape: closeOnEscape ? () => props.onClose() : undefined,
+      // A non-dismissible modal still shields lower layers from Escape.
+      onEscape: () => {
+        if (closeOnEscape) props.onClose();
+      },
     },
   );
 
@@ -117,8 +120,8 @@ export function createConfirm<T>(): ConfirmController<T> {
   function resolve(value: boolean): void {
     const fn = activeResolver;
     activeResolver = null;
-    current.set(null);
     fn?.(value);
+    current.set(null);
   }
 
   function confirm(payload: T): Promise<boolean> {

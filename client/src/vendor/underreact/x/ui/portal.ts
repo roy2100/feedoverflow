@@ -56,18 +56,54 @@ export function pushEscapeHandler(handler: () => void): () => void {
   if (escapeStack.length === 0) {
     document.addEventListener("keydown", handleGlobalEscape);
   }
-  escapeStack.push(handler);
+  // Each registration needs its own identity even for a shared callback.
+  const entry = () => handler();
+  escapeStack.push(entry);
 
   let removed = false;
   return () => {
     if (removed) return;
     removed = true;
-    const idx = escapeStack.lastIndexOf(handler);
+    const idx = escapeStack.indexOf(entry);
     if (idx !== -1) {
       escapeStack.splice(idx, 1);
     }
     if (escapeStack.length === 0 && typeof document !== "undefined") {
       document.removeEventListener("keydown", handleGlobalEscape);
+    }
+  };
+}
+
+interface FocusEntry {
+  host: HTMLElement;
+  target: HTMLElement | null;
+  owner?: FocusEntry;
+}
+
+const focusStack: FocusEntry[] = [];
+
+function trackFocus(host: HTMLElement, restore: boolean): () => void {
+  const target = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  const entry: FocusEntry = {
+    host,
+    target,
+    owner: focusStack.slice().reverse().find(frame => frame.host.contains(target)),
+  };
+  focusStack.push(entry);
+  return () => {
+    const index = focusStack.indexOf(entry);
+    focusStack.splice(index, 1);
+    // If a lower layer goes away first, pass its return target on to
+    // any overlay that would otherwise restore focus into a detached host.
+    for (let i = index; i < focusStack.length; i++) {
+      const frame = focusStack[i];
+      if (frame.owner === entry) {
+        frame.owner = entry.owner;
+        frame.target = entry.target;
+      }
+    }
+    if (restore && index === focusStack.length && entry.target?.isConnected) {
+      entry.target.focus();
     }
   };
 }
@@ -95,19 +131,14 @@ export function bindPortal(
     (isOpen, onCleanup) => {
       if (!isOpen || typeof document === "undefined") return;
 
-      const prevFocused =
-        options?.restoreFocus && document.activeElement instanceof HTMLElement
-          ? document.activeElement
-          : null;
-
+      const host = document.createElement("div");
+      host.setAttribute("data-underreact-portal", "");
+      (options?.container ?? document.body).appendChild(host);
+      const releaseFocus = trackFocus(host, !!options?.restoreFocus);
       const unlockScroll = options?.lockScroll ? lockBodyScroll() : null;
       const popEscape = options?.onEscape
         ? pushEscapeHandler(options.onEscape)
         : null;
-
-      const host = document.createElement("div");
-      host.setAttribute("data-underreact-portal", "");
-      (options?.container ?? document.body).appendChild(host);
 
       let cleaned = false;
       let unmountPortal: (() => void) | null = null;
@@ -118,14 +149,15 @@ export function bindPortal(
         unmountPortal?.();
         host.remove();
         unlockScroll?.();
-        if (prevFocused && prevFocused.isConnected) {
-          prevFocused.focus();
-        }
+        releaseFocus();
       };
 
       try {
-        unmountPortal = mount(host, (_props, portalCtx) =>
-          jsx(Fragment, { children: render(portalCtx) }),
+        unmountPortal = mount(
+          host,
+          (_props, portalCtx) =>
+            jsx(Fragment, { children: render(portalCtx) }),
+          ctx,
         );
       } catch (err) {
         cleanup();

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from './testUtils';
+import { signal } from 'underreact';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import FeedsPanel from '../components/FeedsPanel';
@@ -10,6 +10,7 @@ import {
   unsubscribeDevice,
 } from '../lib/push';
 import type { Feed } from '../types';
+import { fireEvent, render, screen, waitFor } from './testUtils';
 
 // jsdom has no Push API, so the real helpers all bail out early — which would
 // make the toggle assertions below vacuous (onUpdate never reached).
@@ -101,6 +102,26 @@ describe('FeedsPanel delete confirmation', () => {
 });
 
 describe('FeedsPanel edit', () => {
+  it.each([false, true])(
+    'preserves unsaved edits across timestamp refreshes (archived=%s)',
+    async (archived) => {
+      const source = signal(feeds.map((feed) => ({ ...feed, archived })));
+      const { onUpdate } = renderModal({ feeds: source });
+      fireEvent.click(screen.getByTitle('编辑'));
+      const input = screen.getByPlaceholderText('名称');
+      fireEvent.input(input, { target: { value: 'Unsaved name' } });
+      input.focus();
+
+      source.update((list) => list.map((feed) => ({ ...feed, latest_article_at: Date.now() })));
+
+      expect(screen.getByPlaceholderText('名称')).toBe(input);
+      expect(input).toHaveValue('Unsaved name');
+      expect(input).toHaveFocus();
+      fireEvent.click(screen.getByTitle('保存'));
+      await waitFor(() => expect(onUpdate).toHaveBeenCalledWith('1', { name: 'Unsaved name' }));
+    },
+  );
+
   function openEditor(overrides: Partial<Parameters<typeof FeedsPanel>[0]> = {}) {
     const handles = renderModal(overrides);
     fireEvent.click(screen.getByTitle('编辑'));

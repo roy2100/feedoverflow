@@ -1,4 +1,4 @@
-import { signal, type Context, type ReadonlySignal } from "../src/index";
+import { signal, type Context, type ReadonlySignal } from "underreact";
 
 /**
  * Typed key for passing values down a `Context` tree via `provide()` / `inject()`.

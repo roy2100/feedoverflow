@@ -158,7 +158,6 @@ export default function TrendChart(_props: Record<string, never>, ctx: Context) 
       >
         {() => {
           const c = chart.get();
-          const focusIdx = hover.get();
           if (!c.trend) {
             return (
               <div
@@ -225,13 +224,13 @@ export default function TrendChart(_props: Record<string, never>, ctx: Context) 
                 if (!b.count) return null;
                 const y = c.yOf(b.count);
                 const dimmed = c.selectedIdx >= 0 && i !== c.selectedIdx;
-                const strong = i === focusIdx || i === c.selectedIdx;
+                const strong = () => i === hover.get() || i === c.selectedIdx;
                 const today = i === c.n - 1;
                 return (
                   <path
                     d={barPath(c.xOf(i) + c.gap / 2, y, c.barW, c.yOf(0) - y)}
-                    fill={strong ? 'var(--accent)' : 'var(--accent-light)'}
-                    fill-opacity={strong ? 1 : dimmed ? 0.18 : today ? 0.25 : 0.45}
+                    fill={() => (strong() ? 'var(--accent)' : 'var(--accent-light)')}
+                    fill-opacity={() => (strong() ? 1 : dimmed ? 0.18 : today ? 0.25 : 0.45)}
                   />
                 );
               })}

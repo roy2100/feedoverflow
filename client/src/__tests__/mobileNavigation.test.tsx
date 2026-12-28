@@ -1,8 +1,8 @@
-import { fireEvent, render, screen, waitFor } from './testUtils';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import App from '../App';
 import { useStore } from '../store';
+import { fireEvent, render, screen, waitFor, within } from './testUtils';
 
 function jsonRes(body: unknown) {
   return { ok: true, status: 200, json: () => Promise.resolve(body) } as unknown as Response;
@@ -50,6 +50,8 @@ beforeEach(() => {
       if (url.includes('/api/feeds'))
         return Promise.resolve(jsonRes([{ id: 'f1', name: 'HN', url: 'https://hn.example/rss' }]));
       if (url.includes('/api/today')) return Promise.resolve(jsonRes({ articles: [ARTICLE] }));
+      if (url.includes('/api/fetch-content'))
+        return Promise.resolve(jsonRes({ content: '<p>Extracted full body</p>' }));
       if (url.includes('/api/articles/') && url.includes('/content'))
         return Promise.resolve(jsonRes({ content: ARTICLE.content }));
       if (url.includes('/api/articles/')) return Promise.resolve(jsonRes({ article: ARTICLE }));
@@ -64,6 +66,31 @@ afterEach(() => {
 });
 
 describe('mobile navigation via History API + hasUAVisualTransition', () => {
+  it('preserves the reader, extracted content, and list row across repeated star toggles', async () => {
+    window.history.replaceState(null, '', '/?article=a1');
+    render(<App />);
+    await waitFor(() => expect(panel(2).style.transform).toBe('translateX(0)'));
+    const reader = document.querySelector<HTMLElement>('.reader-selectable')!;
+    const row = document.querySelector('[data-id="a1"]');
+    expect(row).not.toBeNull();
+    fireEvent.click(within(reader).getByRole('button', { name: '全文' }));
+    const body = await screen.findByText('Extracted full body');
+    reader.scrollTop = 180;
+
+    fireEvent.click(within(reader).getByLabelText('收藏'));
+    expect(useStore.getState().selectedArticle?.isStarred).toBe(true);
+    expect(document.querySelector('.reader-selectable')).toBe(reader);
+    expect(document.querySelector('[data-id="a1"]')).toBe(row);
+    expect(reader.scrollTop).toBe(180);
+    expect(screen.getByText('Extracted full body')).toBe(body);
+
+    fireEvent.click(within(reader).getByLabelText('取消收藏'));
+    expect(useStore.getState().selectedArticle?.isStarred).toBe(false);
+    expect(document.querySelector('.reader-selectable')).toBe(reader);
+    expect(document.querySelector('[data-id="a1"]')).toBe(row);
+    expect(screen.getByText('Extracted full body')).toBe(body);
+  });
+
   it('animates forward and in-app back, but skips transition when hasUAVisualTransition is true', async () => {
     window.history.replaceState(null, '', '/?article=a1');
     render(<App />);

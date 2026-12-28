@@ -1,6 +1,8 @@
 import {
   createRootContext,
   dispatchContextError,
+  flushChildMounts,
+  isContextDisposed,
   flushContextMounts,
   type Context,
 } from "./context";
@@ -20,14 +22,17 @@ export function isInSvgContext(): boolean {
 
 /** @internal Returns whether children appended to `parent` should use the SVG namespace. */
 export function isSvgParent(parent: Node | null, fallback: boolean): boolean {
-  if (parent instanceof Element) {
-    return parent.namespaceURI === SVG_NS && parent.localName !== "foreignObject";
+  if (parent?.nodeType === Node.ELEMENT_NODE) {
+    const element = parent as Element;
+    return element.namespaceURI === SVG_NS && element.localName !== "foreignObject";
   }
   return fallback;
 }
 
 /** @internal Re-syncs a controlled `<select value={...}>` after dynamic child updates. */
 export function syncControlledSelect(parent: Node | null): void {
+  if (parent instanceof HTMLOptionElement) parent = parent.parentNode;
+  if (parent instanceof HTMLOptGroupElement) parent = parent.parentNode;
   if (parent instanceof HTMLSelectElement) {
     const getter = selectValueGetters.get(parent);
     if (getter !== undefined) {
@@ -74,6 +79,7 @@ const BOOLEAN_ATTRS = new Set([
   "readonly",
   "readOnly",
   "hidden",
+  "inert",
   "selected",
   "multiple",
   "open",
@@ -82,17 +88,37 @@ const BOOLEAN_ATTRS = new Set([
   "autoFocus",
   "novalidate",
   "noValidate",
+  "formnovalidate",
+  "formNoValidate",
+  "autoplay",
+  "autoPlay",
   "controls",
   "loop",
   "muted",
   "playsinline",
+  "playsInline",
+  "allowfullscreen",
+  "allowFullScreen",
+  "default",
+  "reversed",
+  "async",
+  "defer",
+  "nomodule",
+  "noModule",
+  "ismap",
+  "isMap",
+  "itemscope",
+  "itemScope",
 ]);
 
 const ENUMERATED_BOOL_ATTRS = new Set([
   "draggable",
   "spellcheck",
+  "spellCheck",
   "contenteditable",
   "contentEditable",
+  "writingsuggestions",
+  "writingSuggestions",
 ]);
 
 interface StyleState {
@@ -225,8 +251,20 @@ function applyProp(
     return;
   }
 
+  if (key === "value" && el instanceof HTMLOptionElement) {
+    if (value == null) el.removeAttribute("value");
+    else el.value = String(value);
+    // Reused rows update their option values after For commits its order.
+    syncControlledSelect(el.parentNode);
+    return;
+  }
+
   if (BOOLEAN_ATTRS.has(key)) {
     const attrName = key.toLowerCase();
+    if (attrName === "hidden" && typeof value === "string") {
+      el.setAttribute("hidden", value);
+      return;
+    }
     const truthy = Boolean(value);
     if (truthy) {
       el.setAttribute(attrName, "");
@@ -278,6 +316,11 @@ function bindProps(
   };
 
   const entries = Object.entries(props);
+  // Native range inputs clamp on assignment using the current type/min/max/step.
+  if (el instanceof HTMLInputElement && "value" in props) {
+    const index = entries.findIndex(([key]) => key === "value");
+    if (index >= 0) entries.push(...entries.splice(index, 1));
+  }
   let lastClassIdx = -1;
   for (let i = 0; i < entries.length; i += 1) {
     const k = entries[i][0];
@@ -300,13 +343,40 @@ function bindProps(
       }
       continue;
     }
-    if (key.startsWith("on") && key.length > 2 && typeof rawValue === "function") {
+    const isEventProp =
+      key.length > 2 &&
+      key.startsWith("on") &&
+      key.charCodeAt(2) >= 65 &&
+      key.charCodeAt(2) <= 90;
+    if (isEventProp) {
       const eventName = key.slice(2).toLowerCase();
-      const listener = rawValue as EventListener;
-      el.addEventListener(eventName, listener);
-      ctx.defer(() => {
-        el.removeEventListener(eventName, listener);
-      });
+      if (typeof rawValue === "function") {
+        const listener = rawValue as EventListener;
+        el.addEventListener(eventName, listener);
+        ctx.defer(() => {
+          el.removeEventListener(eventName, listener);
+        });
+      } else if (isSignal(rawValue)) {
+        let activeListener: EventListener | null = null;
+        const dispose = effect(() => {
+          const next = rawValue.get();
+          if (activeListener !== null) {
+            el.removeEventListener(eventName, activeListener);
+            activeListener = null;
+          }
+          if (typeof next === "function") {
+            activeListener = next as EventListener;
+            el.addEventListener(eventName, activeListener);
+          }
+        }, getOnError());
+        ctx.defer(() => {
+          dispose();
+          if (activeListener !== null) {
+            el.removeEventListener(eventName, activeListener);
+            activeListener = null;
+          }
+        });
+      }
       continue;
     }
 
@@ -353,6 +423,17 @@ export function insertNodesBefore(
 ): void {
   for (let i = 0; i < nodes.length; i += 1) {
     parent.insertBefore(nodes[i], anchor);
+  }
+}
+
+// An iframe has its own Node constructor. Use the native brand check for
+// cross-realm values, including nodes from documents without a defaultView.
+function isForeignNode(value: unknown): value is Node {
+  if (typeof value !== "object" || value === null || !("nodeType" in value)) return false;
+  try {
+    return Node.prototype.isSameNode.call(value, value as Node);
+  } catch {
+    return false;
   }
 }
 
@@ -419,12 +500,8 @@ export function materializeChild(
       return materializeElement(child, ctx, isSvg);
     }
 
-    if (child instanceof DocumentFragment) {
-      return Array.from(child.childNodes);
-    }
-
-    if (child instanceof Node) {
-      return [child];
+    if (child instanceof Node || isForeignNode(child)) {
+      return child.nodeType === Node.DOCUMENT_FRAGMENT_NODE ? Array.from(child.childNodes) : [child];
     }
 
     return [document.createTextNode(String(child))];
@@ -522,6 +599,7 @@ function materializeReactive(
   };
 
   const disposeEffect = effect(() => {
+    if (isContextDisposed(ctx)) return;
     const value = getter();
 
     // Fast path: in-place text update when previous and next values are primitive text.
@@ -534,6 +612,9 @@ function materializeReactive(
       const nextText = String(value);
       if ((currentNodes[0] as Text).data !== nextText) {
         (currentNodes[0] as Text).data = nextText;
+        if (anchor.parentNode instanceof HTMLOptionElement) {
+          syncControlledSelect(anchor.parentNode);
+        }
       }
       return;
     }
@@ -566,7 +647,7 @@ function materializeReactive(
       }
       syncControlledSelect(anchor.parentNode);
       if (currentBranchCtx !== null) {
-        untrack(() => flushContextMounts(currentBranchCtx!));
+        untrack(() => flushChildMounts(currentBranchCtx!));
       }
     }
   }, onError);
@@ -589,10 +670,14 @@ function materializeReactive(
 export function mount(
   container: Element,
   root: Component<Record<string, never>> | Exclude<ChildValue, () => ChildValue>,
+  parentCtx?: Context,
 ): () => void {
-  const rootCtx = createRootContext();
-  const isSvg = container.namespaceURI === SVG_NS;
+  const rootCtx = parentCtx ? parentCtx.derive() : createRootContext();
+  if (isContextDisposed(rootCtx)) return () => {};
+  const isSvg = isSvgParent(container, false);
   let nodes: Node[] = [];
+  // Register before materialization so LIFO teardown runs all defers before detaching DOM.
+  rootCtx.defer(() => removeNodes(nodes));
 
   try {
     if (typeof root === "function") {
@@ -605,18 +690,14 @@ export function mount(
       nodes = materializeChild(root as ChildValue, rootCtx, isSvg);
     }
 
-    for (let i = 0; i < nodes.length; i += 1) {
+    for (let i = 0; i < nodes.length && !isContextDisposed(rootCtx); i += 1) {
       container.appendChild(nodes[i]);
     }
     flushContextMounts(rootCtx);
   } catch (err) {
     rootCtx.dispose();
-    removeNodes(nodes);
     throw err;
   }
 
-  return () => {
-    rootCtx.dispose();
-    removeNodes(nodes);
-  };
+  return () => rootCtx.dispose();
 }

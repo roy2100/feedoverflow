@@ -13,12 +13,16 @@
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage"
   },
+  "dependencies": {
+    "lucide": "^1.96.0"
+  },
   "devDependencies": {
     "@testing-library/dom": "^10.4.1",
     "@testing-library/jest-dom": "^6.9.1",
     "@types/node": "^24.19.2",
     "@vitest/coverage-v8": "^4.1.8",
     "jsdom": "^29.1.1",
+    "oxc-parser": "^0.165.1",
     "postcss": "^8.5.23",
     "typescript": "^7.1.2",
     "typescript-api": "npm:typescript@^6.0.3",
@@ -36,8 +40,5 @@
     "filelist": {
       "minimatch": "^10.2.5"
     }
-  },
-  "dependencies": {
-    "lucide": "^1.96.0"
   }
 }

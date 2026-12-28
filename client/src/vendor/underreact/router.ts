@@ -89,7 +89,13 @@ export function matchRoute(
         return null;
       }
     } else if (seg !== pathParts[i]) {
-      return null;
+      // Browser locations encode Unicode and spaces. Decode once per segment
+      // so an encoded slash never introduces a new path component.
+      try {
+        if (decodeURIComponent(seg) !== decodeURIComponent(pathParts[i])) return null;
+      } catch {
+        return null;
+      }
     }
   }
   return params;
@@ -99,15 +105,18 @@ export function createRouter(options?: {
   mode?: RouterMode;
   initialPath?: string;
 }): RouterInstance {
-  let activeMode: RouterMode = options?.mode ?? "hash";
-  const initial =
-    options?.initialPath !== undefined
-      ? normalizePath(options.initialPath)
-      : activeMode === "hash"
-        ? readHashPath()
-        : activeMode === "history"
-          ? readHistoryPath()
-          : "/";
+  const defaultMode = options?.mode ?? "hash";
+  const suspendedPaths = new Map<RouterMode, string>();
+  const mounts: { mode: RouterMode }[] = [];
+  const activeMode = () => mounts.at(-1)?.mode ?? defaultMode;
+  const hasInitialPath = options?.initialPath !== undefined;
+  const initial = hasInitialPath
+    ? normalizePath(options!.initialPath!)
+    : defaultMode === "hash"
+      ? readHashPath()
+      : defaultMode === "history"
+        ? readHistoryPath()
+        : "/";
 
   const routeSignal = signal<string>(initial);
   const pathname = computed(() => extractPathname(routeSignal.get()));
@@ -115,7 +124,7 @@ export function createRouter(options?: {
 
   function navigate(path: string, navOpts?: NavigateOptions): void {
     const next = normalizePath(path);
-    const mode = navOpts?.mode ?? activeMode;
+    const mode = navOpts?.mode ?? activeMode();
     if (mode === "hash" && typeof window !== "undefined") {
       const targetHash = `#${next}`;
       if (window.location.hash !== targetHash) {
@@ -145,20 +154,35 @@ export function createRouter(options?: {
   }
 
   function Router(props: RouterProps, ctx: Context): JSX.Element {
-    const mode = props.mode ?? activeMode;
-    activeMode = mode;
+    const mode = props.mode ?? defaultMode;
+    const previous = activeMode();
+    if (mode !== previous) suspendedPaths.set(previous, routeSignal.peek());
+    const registration = { mode };
+    mounts.push(registration);
+    ctx.defer(() => {
+      const index = mounts.indexOf(registration);
+      mounts.splice(index, 1);
+      if (index === mounts.length && activeMode() !== mode) {
+        // Restore the suspended route even if rendering this override failed.
+        routeSignal.set(suspendedPaths.get(activeMode()) ?? initial);
+      }
+    });
 
     if (mode === "hash" && typeof window !== "undefined") {
-      routeSignal.set(readHashPath());
-      const onHashChange = () => {
+      if (!hasInitialPath) {
         routeSignal.set(readHashPath());
+      }
+      const onHashChange = () => {
+        if (activeMode() === mode) routeSignal.set(readHashPath());
       };
       window.addEventListener("hashchange", onHashChange);
       ctx.defer(() => window.removeEventListener("hashchange", onHashChange));
     } else if (mode === "history" && typeof window !== "undefined") {
-      routeSignal.set(readHistoryPath());
-      const onPopState = () => {
+      if (!hasInitialPath) {
         routeSignal.set(readHistoryPath());
+      }
+      const onPopState = () => {
+        if (activeMode() === mode) routeSignal.set(readHistoryPath());
       };
       window.addEventListener("popstate", onPopState);
       ctx.defer(() => window.removeEventListener("popstate", onPopState));

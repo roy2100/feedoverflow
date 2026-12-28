@@ -1,6 +1,7 @@
 import {
   dispatchContextError,
-  flushContextMounts,
+  flushChildMounts,
+  isContextDisposed,
   setContextErrorHandler,
   type Context,
 } from "./context";
@@ -74,6 +75,7 @@ export function ErrorBoundary(
   };
 
   const disposeEffect = effect(() => {
+    if (isContextDisposed(ctx)) return;
     attempt.get();
     const asyncErr = caughtError.get();
 
@@ -86,6 +88,8 @@ export function ErrorBoundary(
       renderFallback(asyncErr, isSvg);
     } else {
       const tryCtx = ctx.derive();
+      // Nested roots (e.g. portals) can flush onMount during materialization.
+      currentCtx = tryCtx;
       setContextErrorHandler(tryCtx, (thrown) => {
         const err = thrown instanceof Error ? thrown : new Error(String(thrown));
         // Ignore if this tryCtx is already stale/disposed.
@@ -100,7 +104,6 @@ export function ErrorBoundary(
         const nodes = untrack(() =>
           materializeChild(props.children, tryCtx, isSvg),
         );
-        currentCtx = tryCtx;
         currentNodes = nodes;
       } catch (thrown) {
         // Immediately dispose partially initialized subtree to prevent leaks.
@@ -114,7 +117,7 @@ export function ErrorBoundary(
       insertNodesBefore(parent, currentNodes, anchor);
     }
     if (initialized && currentCtx !== null) {
-      untrack(() => flushContextMounts(currentCtx!));
+      untrack(() => flushChildMounts(currentCtx!));
     }
   }, onBoundaryError);
 

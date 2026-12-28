@@ -1,6 +1,7 @@
 import { ChevronLeft, Loader2, Mic, PanelLeft } from 'lucide';
 import {
   For,
+  computed,
   read,
   type ChildValue,
   type Context,
@@ -90,6 +91,7 @@ export default function ArticleList(
   // Set when selection originates from a mouse click — suppresses the auto-recenter so a
   // click only highlights the row in place. Keyboard navigation leaves it false.
   let clickSelect = false;
+  const isEmpty = computed(() => read(articles).length === 0);
 
   ctx.onMount(() => {
     // Mobile: pin the list to its first row on every fresh (re)load — on BOTH the
@@ -231,13 +233,16 @@ export default function ArticleList(
       </div>
       {topSlot}
 
-      <div ref={(el) => (listEl = el as HTMLDivElement | null)} style={{ flex: 1, overflowY: 'auto' }}>
+      <div
+        ref={(el) => (listEl = el as HTMLDivElement | null)}
+        style={{ flex: 1, overflowY: 'auto' }}
+      >
         {() => {
           if (read(loading)) {
             const mobile = Boolean(read(isMobile));
             return Array.from({ length: 7 }, () => <SkeletonItem isMobile={mobile} />);
           }
-          if (read(articles).length === 0) {
+          if (isEmpty.get()) {
             return (
               <div
                 style={{
@@ -430,7 +435,14 @@ function ArticleItem(
             }
             return (
               <>
-                <div style={{ display: 'flex', alignItems: 'baseline', gap: '8px', marginBottom: '4px' }}>
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'baseline',
+                    gap: '8px',
+                    marginBottom: '4px',
+                  }}
+                >
                   {a.feedName && (
                     <span
                       style={{
@@ -492,7 +504,11 @@ function ArticleItem(
                       style={{ animation: 'spin 0.8s linear infinite' }}
                     />
                   ) : (
-                    <Icon icon={Mic} size={10} strokeWidth={() => (read(episodePlaying) ? 2.5 : 2)} />
+                    <Icon
+                      icon={Mic}
+                      size={10}
+                      strokeWidth={() => (read(episodePlaying) ? 2.5 : 2)}
+                    />
                   )
                 }
                 {() =>

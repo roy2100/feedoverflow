@@ -18,19 +18,32 @@ export default defineConfig({
       'underreact/x/context': resolve(import.meta.dirname, 'src/vendor/underreact/x/context.ts'),
       'underreact/x/testing': resolve(import.meta.dirname, 'src/vendor/underreact/x/testing.ts'),
       'underreact/x/icon': resolve(import.meta.dirname, 'src/vendor/underreact/x/icon/lucide.ts'),
-      'underreact/x/ui/portal': resolve(import.meta.dirname, 'src/vendor/underreact/x/ui/portal.ts'),
-      'underreact/x/ui/dialog': resolve(import.meta.dirname, 'src/vendor/underreact/x/ui/dialog.ts'),
+      'underreact/x/ui/portal': resolve(
+        import.meta.dirname,
+        'src/vendor/underreact/x/ui/portal.ts',
+      ),
+      'underreact/x/ui/dialog': resolve(
+        import.meta.dirname,
+        'src/vendor/underreact/x/ui/dialog.ts',
+      ),
       'underreact/x/ui/tabs': resolve(import.meta.dirname, 'src/vendor/underreact/x/ui/tabs.ts'),
-      'underreact/x/ui/select': resolve(import.meta.dirname, 'src/vendor/underreact/x/ui/select.ts'),
+      'underreact/x/ui/select': resolve(
+        import.meta.dirname,
+        'src/vendor/underreact/x/ui/select.ts',
+      ),
+      'underreact/x/ui/popover': resolve(
+        import.meta.dirname,
+        'src/vendor/underreact/x/ui/popover.ts',
+      ),
       'underreact/jsx-dev-runtime': resolve(
         import.meta.dirname,
-        'src/vendor/underreact/src/jsx-dev-runtime.ts',
+        'src/vendor/underreact/jsx-dev-runtime.ts',
       ),
       'underreact/jsx-runtime': resolve(
         import.meta.dirname,
-        'src/vendor/underreact/src/jsx-runtime.ts',
+        'src/vendor/underreact/jsx-runtime.ts',
       ),
-      underreact: resolve(import.meta.dirname, 'src/vendor/underreact/src/index.ts'),
+      underreact: resolve(import.meta.dirname, 'src/vendor/underreact/index.ts'),
     },
   },
   plugins: [

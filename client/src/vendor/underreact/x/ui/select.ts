@@ -47,6 +47,9 @@ function findNextEnabled<V extends string>(
   return -1;
 }
 
+// Keyboard navigation between triggers does not fire an outside mousedown.
+const activeMenus = new WeakMap<Document, () => void>();
+
 export function Select<V extends string>(
   props: SelectProps<V>,
   ctx: Context,
@@ -62,6 +65,7 @@ export function Select<V extends string>(
   };
 
   const selectIndex = (idx: number) => {
+    if (!open.peek() || read(props.disabled)) return;
     const opts = read(props.options);
     if (idx < 0 || idx >= opts.length) return;
     const opt = opts[idx];
@@ -117,6 +121,16 @@ export function Select<V extends string>(
     ctx,
     open,
     (portalCtx) => {
+      const previous = activeMenus.get(document);
+      activeMenus.set(document, close);
+      portalCtx.defer(() => {
+        if (activeMenus.get(document) === close) activeMenus.delete(document);
+      });
+      previous?.();
+      portalCtx.watch(() => !!read(props.disabled), disabled => {
+        if (disabled) close();
+      }, { immediate: true });
+
       const onDocDown = (e: MouseEvent) => {
         const target = e.target as Node | null;
         if (triggerEl?.contains(target) || menuEl?.contains(target)) return;
@@ -124,6 +138,7 @@ export function Select<V extends string>(
       };
 
       const onKeyDown = (e: KeyboardEvent) => {
+        if (activeMenus.get(document) !== close || !open.peek()) return;
         const opts = read(props.options);
         if (e.key === "ArrowDown") {
           e.preventDefault();
@@ -184,6 +199,21 @@ export function Select<V extends string>(
         positionMenu();
       });
 
+      portalCtx.watch(
+        () => read(props.options),
+        (opts) => {
+          const curIdx = highlighted.peek();
+          if (curIdx < 0 || curIdx >= opts.length || opts[curIdx]?.disabled) {
+            const cur = read(props.value) ?? "";
+            const selectedIdx = opts.findIndex((o) => o.value === cur && !o.disabled);
+            highlighted.set(
+              selectedIdx >= 0 ? selectedIdx : opts.findIndex((o) => !o.disabled),
+            );
+          }
+          positionMenu();
+        },
+      );
+
       return jsx("div", {
         ref: (el: Element) => {
           menuEl = el as HTMLDivElement;
@@ -201,14 +231,13 @@ export function Select<V extends string>(
         },
         children: () => {
           const opts = read(props.options);
-          const cur = read(props.value) ?? "";
-          return opts.map((opt, idx) => {
-            const checked = opt.value === cur;
-            return jsx("div", {
+          return opts.map((opt, idx) =>
+            jsx("div", {
               role: "option",
-              "aria-selected": checked,
+              "aria-selected": () => (read(props.value) ?? "") === opt.value,
               "aria-disabled": opt.disabled ? "true" : undefined,
-              "data-state": checked ? "checked" : "unchecked",
+              "data-state": () =>
+                (read(props.value) ?? "") === opt.value ? "checked" : "unchecked",
               "data-disabled": opt.disabled ? "" : undefined,
               "data-highlighted": () =>
                 highlighted.get() === idx ? "" : undefined,
@@ -222,12 +251,15 @@ export function Select<V extends string>(
               },
               children: [
                 jsx("span", { children: opt.label }),
-                checked && props.renderIndicator
-                  ? props.renderIndicator()
+                props.renderIndicator
+                  ? () =>
+                      (read(props.value) ?? "") === opt.value
+                        ? props.renderIndicator!()
+                        : null
                   : null,
               ],
-            });
-          });
+            }),
+          );
         },
       });
     },

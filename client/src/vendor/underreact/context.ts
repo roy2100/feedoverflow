@@ -44,28 +44,36 @@ function runSafely(fn: () => void, label: string): void {
 }
 
 class ContextImpl implements Context {
-  private readonly controller = new AbortController();
+  private controller?: AbortController;
   readonly parent: ContextImpl | null;
-  private readonly children = new Set<ContextImpl>();
-  private readonly defers: Array<() => void> = [];
-  private readonly mountCallbacks: Array<() => void> = [];
+  private children: Set<ContextImpl> | null = null;
+  private defers: Array<() => void> | null = null;
+  private mountCallbacks: Array<() => void> | null = null;
   private errorHandler: ErrorHandler | null = null;
-  private mounted = false;
-  private disposed = false;
+  mounted = false;
+  disposed = false;
 
   constructor(parent: ContextImpl | null = null) {
     this.parent = parent;
     if (parent !== null) {
       if (parent.disposed) {
         this.disposed = true;
-        this.controller.abort();
       } else {
+        if (parent.children === null) {
+          parent.children = new Set();
+        }
         parent.children.add(this);
       }
     }
   }
 
   get signal(): AbortSignal {
+    if (!this.controller) {
+      this.controller = new AbortController();
+      if (this.disposed) {
+        this.controller.abort();
+      }
+    }
     return this.controller.signal;
   }
 
@@ -74,7 +82,11 @@ class ContextImpl implements Context {
       runSafely(fn, "error in deferred cleanup on disposed context");
       return;
     }
-    this.defers.push(fn);
+    if (this.defers === null) {
+      this.defers = [fn];
+    } else {
+      this.defers.push(fn);
+    }
   }
 
   onMount(fn: () => void): void {
@@ -92,7 +104,11 @@ class ContextImpl implements Context {
       }
       return;
     }
-    this.mountCallbacks.push(fn);
+    if (this.mountCallbacks === null) {
+      this.mountCallbacks = [fn];
+    } else {
+      this.mountCallbacks.push(fn);
+    }
   }
 
   /** @internal Registers an error boundary handler on this context. */
@@ -118,22 +134,30 @@ class ContextImpl implements Context {
       return;
     }
     this.mounted = true;
+    const fns = this.mountCallbacks;
+    this.mountCallbacks = null;
+    if (fns === null && this.children === null) {
+      return;
+    }
     untrack(() => {
-      const fns = this.mountCallbacks.splice(0, this.mountCallbacks.length);
-      for (let i = 0; i < fns.length; i += 1) {
-        if (this.disposed) {
-          return;
-        }
-        try {
-          fns[i]();
-        } catch (err) {
-          if (!this._handleError(err)) {
-            console.error("[underreact] error in ctx.onMount callback:", err);
+      if (fns !== null) {
+        for (let i = 0; i < fns.length; i += 1) {
+          if (this.disposed) {
+            return;
+          }
+          try {
+            fns[i]();
+          } catch (err) {
+            if (!this._handleError(err)) {
+              console.error("[underreact] error in ctx.onMount callback:", err);
+            }
           }
         }
       }
-      for (const child of Array.from(this.children)) {
-        child._flushMounts();
+      if (this.children !== null && this.children.size > 0) {
+        for (const child of Array.from(this.children)) {
+          child._flushMounts();
+        }
       }
     });
   }
@@ -149,27 +173,32 @@ class ContextImpl implements Context {
     this.disposed = true;
 
     if (this.parent !== null) {
-      this.parent.children.delete(this);
+      this.parent.children?.delete(this);
     }
 
-    this.controller.abort();
+    this.controller?.abort();
 
     // Cascade dispose to children in LIFO order of creation.
-    const childrenSnapshot = Array.from(this.children);
-    this.children.clear();
-    for (let i = childrenSnapshot.length - 1; i >= 0; i -= 1) {
-      childrenSnapshot[i].dispose();
+    if (this.children !== null) {
+      const childrenSnapshot = Array.from(this.children);
+      this.children = null;
+      for (let i = childrenSnapshot.length - 1; i >= 0; i -= 1) {
+        childrenSnapshot[i].dispose();
+      }
     }
 
     // Run registered defer callbacks in LIFO order, isolating errors and tracking.
-    this.mountCallbacks.length = 0;
+    this.mountCallbacks = null;
     this.errorHandler = null;
-    untrack(() => {
-      const defersSnapshot = this.defers.splice(0, this.defers.length);
-      for (let i = defersSnapshot.length - 1; i >= 0; i -= 1) {
-        runSafely(defersSnapshot[i], "error in ctx.defer callback");
-      }
-    });
+    if (this.defers !== null) {
+      const defersSnapshot = this.defers;
+      this.defers = null;
+      untrack(() => {
+        for (let i = defersSnapshot.length - 1; i >= 0; i -= 1) {
+          runSafely(defersSnapshot[i], "error in ctx.defer callback");
+        }
+      });
+    }
   }
 
   watch<T>(
@@ -224,6 +253,7 @@ class ContextImpl implements Context {
       }
     };
 
+    let starting = true;
     const disposeEffect = effect(() => {
       if (this.disposed || stopped) {
         return;
@@ -242,7 +272,9 @@ class ContextImpl implements Context {
       }
       prevValue = nextValue;
       invoke(nextValue);
-    });
+    }, err => !starting && this._handleError(err));
+    // Startup failures propagate to the caller for synchronous rollback.
+    starting = false;
 
     const stop = (): void => {
       if (stopped) {
@@ -271,8 +303,9 @@ class ContextImpl implements Context {
 
     const abortInFlight = (): void => {
       if (activeController !== null) {
-        activeController.abort();
+        const previous = activeController;
         activeController = null;
+        previous.abort();
       }
     };
 
@@ -282,8 +315,10 @@ class ContextImpl implements Context {
       if (this.disposed) {
         return;
       }
-      abortInFlight();
       const id = ++requestId;
+      abortInFlight();
+      // Abort listeners may dispose the owner or start a newer request.
+      if (this.disposed || id !== requestId) return;
       const controller = new AbortController();
       activeController = controller;
 
@@ -292,46 +327,35 @@ class ContextImpl implements Context {
         err.set(undefined);
       });
 
+      const isCurrent = () =>
+        !this.disposed && id === requestId && !controller.signal.aborted;
+      if (!isCurrent()) return;
+
+      const reject = (reason: unknown): void => {
+        if (!isCurrent()) return;
+        activeController = null;
+        const error = reason instanceof Error ? reason : new Error(String(reason));
+        batch(() => {
+          err.set(error);
+          loading.set(false);
+        });
+      };
       let promise: Promise<T>;
       try {
         promise = fetcher(sourceVal, controller.signal);
       } catch (thrown) {
-        const errorObj = thrown instanceof Error ? thrown : new Error(String(thrown));
-        batch(() => {
-          err.set(errorObj);
-          loading.set(false);
-        });
+        reject(thrown);
         return;
       }
-
-      promise.then(
-        (result) => {
-          if (id !== requestId || controller.signal.aborted || this.disposed) {
-            return;
-          }
-          if (activeController === controller) {
-            activeController = null;
-          }
-          batch(() => {
-            data.set(result);
-            err.set(undefined);
-            loading.set(false);
-          });
-        },
-        (reason) => {
-          if (id !== requestId || controller.signal.aborted || this.disposed) {
-            return;
-          }
-          if (activeController === controller) {
-            activeController = null;
-          }
-          const errorObj = reason instanceof Error ? reason : new Error(String(reason));
-          batch(() => {
-            err.set(errorObj);
-            loading.set(false);
-          });
-        },
-      );
+      promise.then(result => {
+        if (!isCurrent()) return;
+        activeController = null;
+        batch(() => {
+          data.set(result);
+          err.set(undefined);
+          loading.set(false);
+        });
+      }, reject);
     };
 
     if (source === null) {
@@ -365,6 +389,18 @@ class ContextImpl implements Context {
         runFetch(untrack(() => derived.peek()));
       },
     };
+  }
+}
+
+/** @internal Avoid allocating an AbortController just to check a render owner. */
+export function isContextDisposed(ctx: Context): boolean {
+  return ctx instanceof ContextImpl ? ctx.disposed : ctx.signal.aborted;
+}
+
+/** @internal A staged subtree is flushed by its parent after insertion. */
+export function flushChildMounts(ctx: Context): void {
+  if (ctx instanceof ContextImpl && ctx.parent?.mounted) {
+    ctx._flushMounts();
   }
 }
 
