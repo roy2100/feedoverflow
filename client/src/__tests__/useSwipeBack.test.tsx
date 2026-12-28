@@ -18,10 +18,10 @@ function Harness(
   },
   ctx: Context,
 ) {
-  let el: HTMLDivElement | null = null;
-  useSwipeBack(ctx, { getContainer: () => el, enabled, canGoBack, onBack });
+  const el = signal<HTMLDivElement | null>(null);
+  useSwipeBack(ctx, { container: el, enabled, canGoBack, onBack });
   return (
-    <div ref={(node) => (el = node as HTMLDivElement | null)} data-testid="panels">
+    <div ref={(node) => el.set(node as HTMLDivElement | null)} data-testid="panels">
       {children}
     </div>
   );
@@ -147,5 +147,53 @@ describe('useSwipeBack', () => {
     fireEvent.touchMove(scroller, { touches: touch(200, 100) });
     fireEvent.touchEnd(scroller);
     expect(onBack).not.toHaveBeenCalled();
+  });
+
+  it('rebinds listeners when the container remounts after toggling mobile/desktop branches', () => {
+    const onBack = vi.fn();
+    const isMobile = signal(true);
+    const authed = signal(false);
+
+    function RemountHarness(_props: Record<string, never>, ctx: Context) {
+      const container = signal<HTMLDivElement | null>(null);
+      ctx.watch(isMobile, (m) => {
+        if (!m) container.set(null);
+      });
+      useSwipeBack(ctx, {
+        container,
+        enabled: () => isMobile.get() && authed.get(),
+        canGoBack: true,
+        onBack,
+      });
+      return (
+        <>
+          {() => {
+            if (!authed.get()) return <div />;
+            if (!isMobile.get()) return <div data-testid="desktop" />;
+            return (
+              <div
+                ref={(node) => container.set(node as HTMLDivElement | null)}
+                data-testid="panels"
+              />
+            );
+          }}
+        </>
+      );
+    }
+
+    const { getByTestId } = render(<RemountHarness />);
+    authed.set(true);
+
+    // Switch to desktop (destroys original panels element) and back to mobile (mounts a new one).
+    isMobile.set(false);
+    isMobile.set(true);
+
+    const newEl = getByTestId('panels');
+    setWidth(newEl, 400);
+    fireEvent.touchStart(newEl, { touches: touch(10, 100) });
+    fireEvent.touchMove(newEl, { touches: touch(200, 100) });
+    fireEvent.touchEnd(newEl);
+
+    expect(onBack).toHaveBeenCalledOnce();
   });
 });

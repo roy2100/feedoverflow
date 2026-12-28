@@ -23,7 +23,7 @@ function hasHorizontalScrollLeft(target: EventTarget | null, boundary: HTMLEleme
 }
 
 export interface UseSwipeBackOptions {
-  getContainer: () => HTMLDivElement | null;
+  container: MaybeReactive<HTMLDivElement | null>;
   enabled: MaybeReactive<boolean>;
   canGoBack: MaybeReactive<boolean>;
   onBack: () => void;
@@ -35,14 +35,13 @@ export interface UseSwipeBackOptions {
 // WebKit history snapshots (allowing immediate, interruptible consecutive swipes).
 export function useSwipeBack(
   ctx: Context,
-  { getContainer, enabled, canGoBack, onBack }: UseSwipeBackOptions,
+  { container: containerSource, enabled, canGoBack, onBack }: UseSwipeBackOptions,
 ): void {
   ctx.onMount(() => {
     ctx.watch(
-      () => read(enabled),
-      (isEnabled, onCleanup) => {
-        const container = getContainer();
-        if (!isEnabled || !container) return;
+      () => (read(enabled) ? read(containerSource) : null),
+      (container, onCleanup) => {
+        if (!container) return;
 
         type Phase = 'idle' | 'pending' | 'dragging' | 'cancelled';
         let phase: Phase = 'idle';

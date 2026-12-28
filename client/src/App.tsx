@@ -105,14 +105,18 @@ export default function App(_props: Record<string, never>, ctx: Context) {
   );
 
   let readerEl: HTMLDivElement | null = null;
-  let mobilePanelsEl: HTMLDivElement | null = null;
+  const mobilePanelsEl = signal<HTMLDivElement | null>(null);
+
+  ctx.watch(isMobile, (m) => {
+    if (!m) mobilePanelsEl.set(null);
+  });
 
   // On non-iOS (Android PWA / WebView), every backward panel change lands here.
   if (!IS_IOS_WEBKIT) {
     window.history.replaceState(pathTo([], 'feeds'), '');
     const onPop = (e: PopStateEvent) => {
       pendingPopTarget = null;
-      clearBackGesture(mobilePanelsEl);
+      clearBackGesture(mobilePanelsEl.peek());
       instantPanel.set(Boolean(e.hasUAVisualTransition));
       mobilePage.set(readMobilePage(e.state));
     };
@@ -269,7 +273,7 @@ export default function App(_props: Record<string, never>, ctx: Context) {
   if (bridge) {
     const unregister = registerNativeCallbacks({
       onBack: () => {
-        clearBackGesture(mobilePanelsEl);
+        clearBackGesture(mobilePanelsEl.peek());
         if (manage.peek() !== null || showSettingsModal.peek()) {
           document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
           return;
@@ -286,13 +290,14 @@ export default function App(_props: Record<string, never>, ctx: Context) {
         if (!isMobile.peek() || manage.peek() !== null || showSettingsModal.peek()) return;
         const visible = visibleMobilePage.peek();
         if (PANEL_DEPTH[visible] <= 0) return;
-        if (!mobilePanelsEl) return;
+        const el = mobilePanelsEl.peek();
+        if (!el) return;
         const clamped = Math.max(0, Math.min(1, Number.isFinite(progress) ? progress : 0));
-        mobilePanelsEl.dataset.backGesturing = '1';
-        mobilePanelsEl.style.setProperty('--back-progress', clamped.toFixed(3));
+        el.dataset.backGesturing = '1';
+        el.style.setProperty('--back-progress', clamped.toFixed(3));
       },
       onBackCancel: () => {
-        clearBackGesture(mobilePanelsEl);
+        clearBackGesture(mobilePanelsEl.peek());
       },
       onAudioState: (state: NativeAudioState) => {
         if (!(engine instanceof NativeAudioEngine)) return;
@@ -329,7 +334,7 @@ export default function App(_props: Record<string, never>, ctx: Context) {
         manage.set({ tab: 'feeds', sub: 'add-feed', initialUrl: url });
       },
       openView: (view: NativeShortcutView) => {
-        clearBackGesture(mobilePanelsEl);
+        clearBackGesture(mobilePanelsEl.peek());
         manage.set(null);
         showSettingsModal.set(false);
         if (view === 'search') {
@@ -397,12 +402,10 @@ export default function App(_props: Record<string, never>, ctx: Context) {
   provideAudio(ctx, audioCtx);
 
   useSwipeBack(ctx, {
-    getContainer: () => mobilePanelsEl,
+    container: mobilePanelsEl,
     enabled: () => IS_IOS_WEBKIT && isMobile.get() && authed.get() === true,
     canGoBack: () =>
-      PANEL_DEPTH[visibleMobilePage.get()] > 0 &&
-      manage.get() === null &&
-      !showSettingsModal.get(),
+      PANEL_DEPTH[visibleMobilePage.get()] > 0 && manage.get() === null && !showSettingsModal.get(),
     onBack: () => navigateMobile(visibleMobilePage.peek() === 'article' ? 'list' : 'feeds'),
   });
 
@@ -450,8 +453,7 @@ export default function App(_props: Record<string, never>, ctx: Context) {
       data-rel={() => idx - PANEL_DEPTH[visibleMobilePage.get()]}
       style={() => {
         const rel = idx - PANEL_DEPTH[visibleMobilePage.get()];
-        const tx =
-          rel < 0 ? 'translateX(-25%)' : rel === 0 ? 'translateX(0)' : 'translateX(100%)';
+        const tx = rel < 0 ? 'translateX(-25%)' : rel === 0 ? 'translateX(0)' : 'translateX(100%)';
         return {
           position: 'absolute',
           inset: 0,
@@ -509,7 +511,7 @@ export default function App(_props: Record<string, never>, ctx: Context) {
                 }}
               >
                 <div
-                  ref={(el) => (mobilePanelsEl = el as HTMLDivElement | null)}
+                  ref={(el) => mobilePanelsEl.set(el as HTMLDivElement | null)}
                   className="mobile-panels"
                   style={{ flex: 1, overflow: 'hidden', position: 'relative' }}
                 >
