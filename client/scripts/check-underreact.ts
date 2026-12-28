@@ -11,6 +11,7 @@ export type RuleId =
   | "bare-signal-read-in-jsx"
   | "state-in-reactive-thunk"
   | "write-in-computed"
+  | "for-in-signal-thunk"
   | "numeric-style-unit"
   | "text-input-onchange"
   | "svg-camelcase-attr"
@@ -533,6 +534,118 @@ export function checkSource(src: string, file = "<memory>.tsx"): Diagnostic[] {
     }
   }
 
+  function scanForInSignalThunk(thunkBody: AstNode): void {
+    const eagerGets = new Map<string, AstNode>();
+    const snapshotAliases = new Map<string, string>();
+    const forEachAttrs: Array<{ attr: AstNode; expr: AstNode }> = [];
+
+    function collect(node: AstNode): void {
+      if (isPureTsTypeNode(node)) return;
+
+      if (node.type === "CallExpression") {
+        const callee = unwrapParens(node.callee as AstNode);
+        if (callee.type === "ArrowFunctionExpression" || callee.type === "FunctionExpression") {
+          collect(callee.body as AstNode);
+          for (const arg of node.arguments as AstNode[]) collect(arg);
+          return;
+        }
+        if (
+          callee.type === "MemberExpression" &&
+          !callee.computed &&
+          callee.property?.type === "Identifier" &&
+          callee.property.name === "get" &&
+          (node.arguments as AstNode[]).length === 0
+        ) {
+          const receiver = getText(callee.object as AstNode).trim();
+          if (receiver && !eagerGets.has(receiver)) {
+            eagerGets.set(receiver, node);
+          }
+        }
+      }
+
+      if (isFunctionBoundary(node)) return;
+
+      if (node.type === "VariableDeclarator" && node.init) {
+        const init = unwrapParens(node.init as AstNode);
+        if (
+          node.id?.type === "Identifier" &&
+          init.type === "CallExpression" &&
+          init.callee?.type === "MemberExpression" &&
+          !init.callee.computed &&
+          init.callee.property?.type === "Identifier" &&
+          init.callee.property.name === "get" &&
+          (init.arguments as AstNode[]).length === 0
+        ) {
+          const receiver = getText(init.callee.object as AstNode).trim();
+          if (receiver) {
+            snapshotAliases.set(node.id.name as string, receiver);
+          }
+        }
+      }
+
+      if (node.type === "JSXOpeningElement" && getText(node.name as AstNode) === "For") {
+        for (const prop of node.attributes as AstNode[]) {
+          if (
+            prop.type === "JSXAttribute" &&
+            getText(prop.name as AstNode) === "each" &&
+            prop.value?.type === "JSXExpressionContainer" &&
+            prop.value.expression &&
+            prop.value.expression.type !== "JSXEmptyExpression"
+          ) {
+            forEachAttrs.push({ attr: prop, expr: prop.value.expression as AstNode });
+          }
+        }
+      }
+
+      forEachChild(node, collect);
+    }
+
+    collect(thunkBody);
+    if (eagerGets.size === 0 || forEachAttrs.length === 0) return;
+
+    function findReferencedSignal(expr: AstNode): string | null {
+      const unwrapped = unwrapParens(expr);
+      const exprText = getText(unwrapped).trim();
+      if (eagerGets.has(exprText)) return exprText;
+      if (unwrapped.type === "Identifier" && snapshotAliases.has(unwrapped.name as string)) {
+        return snapshotAliases.get(unwrapped.name as string)!;
+      }
+      let matched: string | null = null;
+      function walkExpr(n: AstNode): void {
+        if (matched || isPureTsTypeNode(n)) return;
+        if (
+          n.type === "CallExpression" &&
+          n.callee?.type === "MemberExpression" &&
+          !n.callee.computed &&
+          n.callee.property?.type === "Identifier" &&
+          n.callee.property.name === "get" &&
+          (n.arguments as AstNode[]).length === 0
+        ) {
+          const recv = getText(n.callee.object as AstNode).trim();
+          if (eagerGets.has(recv)) {
+            matched = recv;
+            return;
+          }
+        }
+        forEachChild(n, walkExpr);
+      }
+      walkExpr(unwrapped);
+      return matched;
+    }
+
+    for (const { attr, expr } of forEachAttrs) {
+      const matchedSignal = findReferencedSignal(expr);
+      if (matchedSignal) {
+        report(
+          "for-in-signal-thunk",
+          attr,
+          getText(attr).trim(),
+          `Outer JSX thunk reads \`${matchedSignal}.get()\` while rendering \`<For ${getText(attr).trim()}>\`, which tears down and remounts every row on every update. Derive a primitive \`computed()\` guard (e.g. \`computed(() => ${matchedSignal}.get().length > 0)\`) for the outer branch instead.`,
+        );
+      }
+    }
+  }
+
   function scanStyleValueForNumericUnit(propName: string, valueExpr: AstNode): void {
     const unwrapped = unwrapParens(valueExpr);
     const literal = getNonZeroNumericLiteral(unwrapped);
@@ -637,6 +750,7 @@ export function checkSource(src: string, file = "<memory>.tsx"): Diagnostic[] {
         (unwrapped.type === "ArrowFunctionExpression" || unwrapped.type === "FunctionExpression") &&
         (unwrapped.params as AstNode[]).length === 0
       ) {
+        scanForInSignalThunk(unwrapped.body as AstNode);
         pushScope();
         visit(unwrapped.body as AstNode, unwrapped, true);
         popScope();
