@@ -30,7 +30,7 @@ function scopeFromView(view: View): SearchScope | undefined {
 async function apiFetch(url: string, opts?: RequestInit): Promise<Response> {
   const r = await fetch(url, opts);
   if (r.status === 401) {
-    window.location.reload();
+    window.dispatchEvent(new Event('auth-required'));
     return r;
   }
   return r;

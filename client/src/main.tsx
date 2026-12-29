@@ -15,8 +15,10 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator) {
   });
 }
 
+const root = document.getElementById('root')!;
+root.replaceChildren();
 mount(
-  document.getElementById('root')!,
+  root,
   <>
     <DemoBanner />
     <ErrorBoundary>

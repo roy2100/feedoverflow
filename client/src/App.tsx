@@ -48,7 +48,7 @@ function clearBackGesture(el: HTMLElement | null) {
 }
 
 export default function App(_props: Record<string, never>, ctx: Context) {
-  const authed = signal<boolean | null>(null); // null=checking, false=unauthed, true=authed
+  const authed = signal(true);
   const isMobile = useIsMobile(ctx);
   const mobilePage = signal<MobilePage>('feeds');
   const instantPanel = signal(false);
@@ -188,35 +188,33 @@ export default function App(_props: Record<string, never>, ctx: Context) {
     },
   );
 
-  // Initial auth check + boot.
-  {
-    const start = () => {
-      void store.init();
-      void store.loadArticles({ type: 'today' });
-      void hydrateProgress();
-    };
-    fetch('/api/auth-check')
-      .then((r) => r.json())
-      .then((data) => {
-        if (ctx.signal.aborted) return;
-        authed.set(data.authed);
-        if (data.authed) start();
-      })
-      .catch(() => {
-        if (ctx.signal.aborted) return;
-        authed.set(true);
-        start();
-      });
-  }
+  // Start immediately; an expired session switches the shell to login.
+  const onAuthRequired = () => authed.set(false);
+  window.addEventListener('auth-required', onAuthRequired);
+  ctx.defer(() => window.removeEventListener('auth-required', onAuthRequired));
+  const start = () => {
+    void store.init();
+    void store.loadArticles({ type: 'today' });
+    void hydrateProgress();
+  };
+  start();
+  let loggedIn = false;
+  fetch('/api/auth-check')
+    .then((r) => r.json())
+    .then((data) => {
+      if (!ctx.signal.aborted && !loggedIn && !data.authed) authed.set(false);
+    })
+    .catch(() => {});
 
   const openArticleById = async (id: string) => {
     const article = await store.fetchArticleById(id);
-    if (!article || ctx.signal.aborted) return;
+    if (!article || ctx.signal.aborted || !authed.peek()) return false;
     store.selectArticle(article);
     if (!IS_IOS_WEBKIT && readMobilePath(window.history.state).at(-1) === 'feeds') {
       navigateMobile('list');
     }
     navigateMobile('article');
+    return true;
   };
 
   // Push deep link (cold start `?article=<id>` + SW message).
@@ -228,14 +226,18 @@ export default function App(_props: Record<string, never>, ctx: Context) {
       const params = new URLSearchParams(window.location.search);
       const initial = params.get('article');
       if (initial) {
-        params.delete('article');
-        const rest = params.toString();
-        window.history.replaceState(
-          window.history.state,
-          '',
-          window.location.pathname + (rest ? `?${rest}` : ''),
-        );
-        void openArticleById(initial);
+        void openArticleById(initial).then((opened) => {
+          if (!opened) return;
+          const current = new URLSearchParams(window.location.search);
+          if (current.get('article') !== initial) return;
+          current.delete('article');
+          const rest = current.toString();
+          window.history.replaceState(
+            window.history.state,
+            '',
+            window.location.pathname + (rest ? `?${rest}` : '') + window.location.hash,
+          );
+        });
       }
 
       const onMessage = (e: MessageEvent) => {
@@ -485,14 +487,13 @@ export default function App(_props: Record<string, never>, ctx: Context) {
     <>
       {() => {
         const auth = authed.get();
-        if (auth === null) return <div style={{ height: '100%', background: 'var(--bg)' }} />;
         if (auth === false) {
           return (
             <LoginForm
               onLogin={() => {
+                loggedIn = true;
+                start();
                 authed.set(true);
-                void store.init();
-                void store.loadArticles({ type: 'today' });
               }}
             />
           );

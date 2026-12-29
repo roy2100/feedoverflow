@@ -95,7 +95,7 @@ describe('mobile navigation via History API + hasUAVisualTransition', () => {
     window.history.replaceState(null, '', '/?article=a1');
     render(<App />);
 
-    await screen.findByText('Test Article');
+    await screen.findByRole('heading', { name: 'Test Article' });
     await waitFor(() => expect(panel(2).style.transform).toBe('translateX(0)'));
     expect(panel(2).style.transition).not.toBe('none');
 

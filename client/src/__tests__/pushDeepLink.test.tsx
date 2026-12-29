@@ -1,9 +1,9 @@
-import { act, fireEvent, render, screen, waitFor } from './testUtils';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import App from '../App';
 import { useStore } from '../store';
 import type { Article } from '../types';
+import { act, fireEvent, render, screen, waitFor } from './testUtils';
 
 // The push deep link (App.tsx) is the one path that opens an article the current
 // list does not contain. It has two arrivals — `?article=<id>` on a cold start and
@@ -138,6 +138,43 @@ afterEach(() => {
   vi.restoreAllMocks();
   Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 1024 });
   window.history.replaceState(null, '', '/');
+});
+
+describe('optimistic startup', () => {
+  it('loads the shell and data before auth-check settles, then shows login', async () => {
+    const auth = deferred<Response>();
+    fetchMock.mockImplementation((input: RequestInfo | URL) =>
+      String(input).includes('/api/auth-check') ? auth.promise : routed(input),
+    );
+    render(<App />);
+    expect(fetchMock.mock.calls.some(([u]) => String(u).includes('/api/today'))).toBe(true);
+    expect(screen.queryByPlaceholderText('用户名')).not.toBeInTheDocument();
+    await act(async () => auth.resolve(jsonRes({ authed: false })));
+    expect(await screen.findByPlaceholderText('用户名')).toBeInTheDocument();
+  });
+
+  it('keeps an unauthorized deep link for after login', async () => {
+    window.history.replaceState(null, '', '/?article=push-1');
+    let authenticated = false;
+    fetchMock.mockImplementation((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/api/login')) {
+        authenticated = true;
+        return Promise.resolve(jsonRes({}));
+      }
+      if (url.includes('/api/auth-check')) return Promise.resolve(jsonRes({ authed: false }));
+      if (!authenticated && url.includes('/api/articles/'))
+        return Promise.resolve({ ok: false, status: 401 } as Response);
+      return routed(input);
+    });
+    render(<App />);
+    fireEvent.input(await screen.findByPlaceholderText('用户名'), { target: { value: 'user' } });
+    fireEvent.input(screen.getByPlaceholderText('密码'), { target: { value: 'pass' } });
+    expect(window.location.search).toBe('?article=push-1');
+    fireEvent.submit(screen.getByPlaceholderText('密码').closest('form')!);
+    expect(await screen.findByText('推送文章')).toBeInTheDocument();
+    await waitFor(() => expect(window.location.search).toBe(''));
+  });
 });
 
 describe('push deep link — cold start (?article=)', () => {

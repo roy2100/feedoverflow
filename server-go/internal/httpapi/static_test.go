@@ -59,6 +59,37 @@ func TestSPAServesIndexAndAssets(t *testing.T) {
 	}
 }
 
+func TestStaticCacheControl(t *testing.T) {
+	dir := makeDist(t)
+	for _, name := range []string{"sw.js", "push-sw.js", "manifest.webmanifest", "favicon.png"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("test "+name), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h := (&Server{DB: testDB(t), DistDir: dir}).NewPublicRouter()
+	for _, tc := range []struct{ path, cache, body string }{
+		{"/", "no-cache", "<title>SPA</title>"},
+		{"/index.html", "no-cache", "<title>SPA</title>"},
+		{"/some/client/route", "no-cache", "<title>SPA</title>"},
+		{"/assets/missing.js", "no-cache", "<title>SPA</title>"},
+		{"/sw.js", "no-cache", "test sw.js"},
+		{"/push-sw.js", "no-cache", "test push-sw.js"},
+		{"/manifest.webmanifest", "no-cache", "test manifest.webmanifest"},
+		{"/assets/app.js", "public, max-age=31536000, immutable", "console.log"},
+		{"/favicon.png", "public, max-age=3600", "test favicon.png"},
+	} {
+		t.Run(tc.path, func(t *testing.T) {
+			rec := do(h, "GET", tc.path, "", nil)
+			if rec.Code != 200 || !strings.Contains(rec.Body.String(), tc.body) {
+				t.Fatalf("GET %s: %d %q", tc.path, rec.Code, rec.Body.String())
+			}
+			if got := rec.Header().Get("Cache-Control"); got != tc.cache {
+				t.Errorf("Cache-Control = %q, want %q", got, tc.cache)
+			}
+		})
+	}
+}
+
 func TestSPANeverShadowsAPI(t *testing.T) {
 	s := &Server{DB: testDB(t), DistDir: makeDist(t)}
 	h := s.NewPublicRouter()
