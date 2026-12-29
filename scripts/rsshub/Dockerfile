@@ -1,2 +1,2 @@
-# Official release v2026.12.6-8822.ge673648 (commit e673648ce00e). Unpatched.
-FROM diygod/rsshub@sha256:8bc875ed9b0adadf07b26f3a0078832fd403abecfd49c5dc1781961017987856
+# Official release 2026-12-29 (commit a965ca054f39). Unpatched.
+FROM diygod/rsshub@sha256:14cc3bf19632ecc98fa1bd5b0632f7c74a4e3b83ccf56fb78433ef49baa4830c

@@ -27,7 +27,7 @@ Build and start from the repository root:
 docker compose -f scripts/rsshub/compose.yml up -d --build
 ```
 
-`rsshub/Dockerfile` pins official release `v2026.12.6-8822.ge673648` by digest, with no
+`rsshub/Dockerfile` pins official release `2026-12-29` (commit `a965ca054f39`) by digest, with no
 route patches. The container runs Node directly because upstream `npm start` overwrites
 `NODE_OPTIONS` and discards the configured 256 MiB heap cap.
 
