@@ -17,36 +17,13 @@ rollout never touches the service definition and a one-time setup never rebuilds
 | `lib.sh` | Shared config vars + launchd helpers (`reload_service`, `kickstart_service`, `health_check`) sourced by the deploy/service scripts. |
 | `burst-latency.sh` | Concurrent-burst latency smoke test against a running server (loopback `:4002`). |
 | `loc.sh` | Lines-of-code report for the repo. |
-| `rsshub/compose.yml` | Local OrbStack RSSHub container (pinned official image on `127.0.0.1:1200`, 320 MiB memory cap, replaces the VPS SSH tunnel). |
-| `rsshub/update.sh` | Check Docker Hub for a newer `diygod/rsshub:latest` digest; pull, rebuild, health-check, and auto-rollback on failure (`--check-only` for dry run). |
-| `rsshub/install-updater.sh` | Install and load the daily `com.feedoverflow.rsshub-update` launchd job (default 04:00, logs to `~/Deploy/feedoverflow/logs/rsshub-update.log`). |
 
 ## Local RSSHub
 
-Build and start from the repository root:
-
-```bash
-docker compose -f scripts/rsshub/compose.yml up -d --build
-```
-
-Check and apply upstream updates manually, or install the daily 04:00 launchd job:
-
-```bash
-scripts/rsshub/update.sh              # or --check-only
-scripts/rsshub/install-updater.sh     # installs com.feedoverflow.rsshub-update
-```
-
-`rsshub/Dockerfile` pins official release `2026-12-29` (commit `a965ca054f39`) by digest, with no
-route patches. The container runs Node directly because upstream `npm start` overwrites
-`NODE_OPTIONS` and discards the configured 256 MiB heap cap.
-
-Upstream Xiaoyuzhou links carry no `?utm_source=rss`, and article IDs hash the full link. The
-two podcast subscriptions were therefore deleted and re-added under the unpatched image, which
-gives them new feed IDs and article IDs; only the five episodes still in the feed had their
-playback positions restored. Jiemian's category load-more API may return intermittent 404s
-without the removed fallback.
-
-See `docs/plan-rsshub-upgrade-fetch-repair.md` for validation, remaining risks, and rollback.
+Local RSSHub runs as an independent OrbStack container outside this repository at
+`~/Deploy/rsshub` (`compose.yml`, `.env`, `update.sh`, `install-updater.sh`), listening on
+`127.0.0.1:1200` with a 320 MiB memory cap and daily auto-updates via `com.local.rsshub-update`.
+FeedOverflow only talks to it through the `rsshub_base_url` setting.
 
 ## Env the Go plist sets
 
