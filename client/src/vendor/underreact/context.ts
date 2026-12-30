@@ -15,6 +15,55 @@ export interface Resource<T> {
   reload(): void;
 }
 
+export interface WatchOptions<T = unknown> {
+  immediate?: boolean;
+  flush?: "sync" | "post";
+  equals?: (prev: T, next: T) => boolean;
+}
+
+/**
+ * Shallow equality helper for `ctx.watch(..., { equals: shallowEqual })`.
+ * Compares primitives/references via `Object.is`, arrays element-by-element,
+ * and plain objects by own enumerable keys. Non-plain objects (`Date`, `Map`,
+ * `Set`, class instances) are only equal when `Object.is(a, b)` is true.
+ */
+export function shallowEqual<T>(a: T, b: T): boolean {
+  if (Object.is(a, b)) return true;
+  if (typeof a !== "object" || a === null || typeof b !== "object" || b === null) {
+    return false;
+  }
+  if (Array.isArray(a) || Array.isArray(b)) {
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) {
+      return false;
+    }
+    for (let i = 0; i < a.length; i += 1) {
+      if (!Object.is(a[i], b[i])) return false;
+    }
+    return true;
+  }
+  const protoA = Object.getPrototypeOf(a);
+  const protoB = Object.getPrototypeOf(b);
+  if (
+    (protoA !== Object.prototype && protoA !== null) ||
+    (protoB !== Object.prototype && protoB !== null)
+  ) {
+    return false;
+  }
+  const keysA = Object.keys(a);
+  const keysB = Object.keys(b);
+  if (keysA.length !== keysB.length) return false;
+  for (let i = 0; i < keysA.length; i += 1) {
+    const key = keysA[i];
+    if (
+      !Object.prototype.hasOwnProperty.call(b, key) ||
+      !Object.is((a as Record<string, unknown>)[key], (b as Record<string, unknown>)[key])
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
 export interface Context {
   readonly parent: Context | null;
   readonly signal: AbortSignal;
@@ -25,7 +74,7 @@ export interface Context {
   watch<T>(
     source: ReadonlySignal<T> | (() => T),
     callback: (value: T, onCleanup: (fn: () => void) => void) => void,
-    options?: { immediate?: boolean },
+    options?: WatchOptions<T>,
   ): () => void;
   resource<T, S = void>(
     source: ReadonlySignal<S> | (() => S) | null,
@@ -204,7 +253,7 @@ class ContextImpl implements Context {
   watch<T>(
     source: ReadonlySignal<T> | (() => T),
     callback: (value: T, onCleanup: (fn: () => void) => void) => void,
-    options?: { immediate?: boolean },
+    options?: WatchOptions<T>,
   ): () => void {
     if (this.disposed) {
       console.warn("[underreact] ctx.watch() called on an already-disposed Context (ignored).");
@@ -253,26 +302,31 @@ class ContextImpl implements Context {
       }
     };
 
+    const equals = options?.equals;
     let starting = true;
-    const disposeEffect = effect(() => {
-      if (this.disposed || stopped) {
-        return;
-      }
-      const nextValue = derived.get();
-      if (!initialized) {
-        initialized = true;
-        prevValue = nextValue;
-        if (options?.immediate) {
-          invoke(nextValue);
+    const disposeEffect = effect(
+      () => {
+        if (this.disposed || stopped) {
+          return;
         }
-        return;
-      }
-      if (Object.is(prevValue, nextValue)) {
-        return;
-      }
-      prevValue = nextValue;
-      invoke(nextValue);
-    }, err => !starting && this._handleError(err));
+        const nextValue = derived.get();
+        if (!initialized) {
+          initialized = true;
+          prevValue = nextValue;
+          if (options?.immediate) {
+            invoke(nextValue);
+          }
+          return;
+        }
+        if (equals ? untrack(() => equals(prevValue, nextValue)) : Object.is(prevValue, nextValue)) {
+          return;
+        }
+        prevValue = nextValue;
+        invoke(nextValue);
+      },
+      err => !starting && this._handleError(err),
+      options?.flush === "post" ? { post: true } : undefined,
+    );
     // Startup failures propagate to the caller for synchronous rollback.
     starting = false;
 

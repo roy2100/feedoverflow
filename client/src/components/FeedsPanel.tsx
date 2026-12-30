@@ -178,6 +178,7 @@ export default function FeedsPanel(
   const archivedFeeds = computed(() => read(feeds).filter((f) => f.archived));
   const isEmpty = computed(() => read(feeds).length === 0);
   const hasArchivedFeeds = computed(() => archivedFeeds.get().length > 0);
+  const canToggleDevice = computed(() => device.get() === 'on' || device.get() === 'off');
 
   return (
     <>
@@ -228,8 +229,7 @@ export default function FeedsPanel(
           }
         </span>
         {() => {
-          const d = device.get();
-          if (d !== 'on' && d !== 'off') return null;
+          if (!canToggleDevice.get()) return null;
           return (
             <button
               onClick={handleToggleDevice}
@@ -512,6 +512,7 @@ function FeedRow(
   const archiving = signal(false);
   const copied = signal(false);
   const confirmingDelete = signal(false);
+  const isArchived = computed(() => feed.get().archived === true);
   let disarmTimer: ReturnType<typeof setTimeout> | null = null;
   let copiedTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -827,7 +828,7 @@ function FeedRow(
             </span>
             <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexShrink: 0 }}>
               {() => {
-                if (feed.get().archived) return null;
+                if (isArchived.get()) return null;
                 return (
                   <ActionBtn
                     onClick={() => {

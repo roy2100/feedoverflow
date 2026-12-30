@@ -87,6 +87,20 @@ export default function App(_props: Record<string, never>, ctx: Context) {
   const readingMode = signal(false);
   const sidebarCollapsed = signal(localStorage.getItem('sidebar-collapsed') === '1');
   const currentEpisode = signal<Article | null>(null);
+  const hasEpisode = computed(() => currentEpisode.get() !== null);
+  const hasManageModal = computed(() => manage.get() !== null);
+  const topSlotMode = computed(() => {
+    const view = store.selectedView.get();
+    return view.type === 'trend'
+      ? 'trend'
+      : view.type === 'feed' && view.feed?.archived
+        ? 'archived'
+        : 'none';
+  });
+  const archivedFeedId = computed(() => {
+    const view = store.selectedView.get();
+    return view.type === 'feed' && view.feed?.archived ? view.feed.id : undefined;
+  });
 
   const bridge = getNativeBridge();
   const engine: AudioEngine = bridge ? new NativeAudioEngine(bridge) : new HtmlAudioEngine();
@@ -412,9 +426,8 @@ export default function App(_props: Record<string, never>, ctx: Context) {
   });
 
   const renderManageModal = () => {
-    const m = manage.get();
-    if (!m) return null;
-    const { tab, sub } = m;
+    if (!hasManageModal.get()) return null;
+    const { tab, sub } = manage.peek()!;
     return (
       <ManageModal
         feeds={store.feeds}
@@ -435,8 +448,8 @@ export default function App(_props: Record<string, never>, ctx: Context) {
   };
 
   const renderPlayer = () => {
-    const ep = currentEpisode.get();
-    if (!ep) return null;
+    if (!hasEpisode.get()) return null;
+    const ep = currentEpisode.peek()!;
     return (
       <PodcastPlayer
         episode={() => currentEpisode.get() ?? ep}
@@ -587,10 +600,10 @@ export default function App(_props: Record<string, never>, ctx: Context) {
                   searchTab={() => searchTabOf(store.selectedView.get())}
                   onSetSearchTab={store.setSearchTab}
                   topSlot={() => {
-                    const view = store.selectedView.get();
-                    if (view.type === 'trend') return <TrendChart />;
-                    if (view.type === 'feed' && view.feed?.archived) {
-                      const feedId = view.feed.id;
+                    const mode = topSlotMode.get();
+                    if (mode === 'trend') return <TrendChart />;
+                    const feedId = archivedFeedId.get();
+                    if (mode === 'archived' && feedId) {
                       return (
                         <ArchivedBanner
                           onUnarchive={() => store.updateFeed(feedId, { archived: false })}

@@ -3,6 +3,7 @@ import {
   For,
   computed,
   read,
+  shallowEqual,
   type ChildValue,
   type Context,
   type MaybeReactive,
@@ -92,6 +93,7 @@ export default function ArticleList(
   // click only highlights the row in place. Keyboard navigation leaves it false.
   let clickSelect = false;
   const isEmpty = computed(() => read(articles).length === 0);
+  const hasSearchTab = computed(() => Boolean(read(searchTab)));
 
   ctx.onMount(() => {
     // Mobile: pin the list to its first row on every fresh (re)load — on BOTH the
@@ -102,7 +104,7 @@ export default function ArticleList(
         if (!mobile || !listEl) return;
         listEl.scrollTop = 0;
       },
-      { immediate: true },
+      { immediate: true, equals: shallowEqual },
     );
 
     ctx.watch(
@@ -224,12 +226,11 @@ export default function ArticleList(
             <ModeToggle mode={() => read(listMode) ?? 'latest'} onSet={onSetListMode} />
           ) : null
         }
-        {() => {
-          const tab = read(searchTab);
-          return tab && onSetSearchTab ? (
-            <SearchTabToggle tab={() => read(searchTab) ?? tab} onSet={onSetSearchTab} />
-          ) : null;
-        }}
+        {() =>
+          hasSearchTab.get() && onSetSearchTab ? (
+            <SearchTabToggle tab={() => read(searchTab) ?? 'results'} onSet={onSetSearchTab} />
+          ) : null
+        }
       </div>
       {topSlot}
 
@@ -378,6 +379,7 @@ function ArticleItem(
   }: ArticleItemProps,
   _ctx: Context,
 ) {
+  const hasAudio = computed(() => Boolean(article.get().audioUrl));
   const getTitleStyle = () => ({
     fontSize: read(isMobile) ? 'var(--text-lg)' : 'var(--text-md)',
     fontWeight: 'var(--weight-regular)',
@@ -469,8 +471,7 @@ function ArticleItem(
             );
           }}
           {() => {
-            const a = article.get();
-            if (!a.audioUrl) return null;
+            if (!hasAudio.get()) return null;
             return (
               <button
                 onClick={(e) => {

@@ -11,6 +11,12 @@ import { bindPortal } from "./portal";
 export interface DialogProps {
   open: MaybeReactive<boolean>;
   onClose: () => void;
+  /**
+   * Optional handler invoked when Escape is pressed while `closeOnEscape !== false`.
+   * Defaults to `onClose`. Ignored when `closeOnEscape === false` (Escape is still
+   * consumed to shield lower overlay layers).
+   */
+  onEscape?: () => void;
   role?: "dialog" | "alertdialog";
   closeOnOverlayClick?: boolean;
   closeOnEscape?: boolean;
@@ -81,7 +87,8 @@ export function Dialog(props: DialogProps, ctx: Context): null {
       restoreFocus,
       // A non-dismissible modal still shields lower layers from Escape.
       onEscape: () => {
-        if (closeOnEscape) props.onClose();
+        if (!closeOnEscape) return;
+        (props.onEscape ?? props.onClose)();
       },
     },
   );

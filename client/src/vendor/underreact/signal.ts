@@ -33,6 +33,7 @@ let batchDepth = 0;
 let isFlushing = false;
 let globalVersion = 0;
 const pendingEffects = new Set<EffectNode>();
+const pendingPostEffects = new Set<EffectNode>();
 const MAX_EFFECT_RUNS = 100;
 const CYCLE_TRACE_THRESHOLD = MAX_EFFECT_RUNS - 8;
 let activeCycleWrites: string[] | null = null;
@@ -102,9 +103,25 @@ function flushPendingEffects(): void {
   let firstError: unknown = undefined;
   let hasError = false;
   try {
-    while (pendingEffects.size > 0) {
-      const batchToRun = Array.from(pendingEffects);
-      pendingEffects.clear();
+    let postBatch: EffectNode[] = [];
+    let postIndex = 0;
+    while (
+      pendingEffects.size > 0 ||
+      postIndex < postBatch.length ||
+      pendingPostEffects.size > 0
+    ) {
+      let batchToRun: EffectNode[];
+      if (pendingEffects.size > 0) {
+        batchToRun = Array.from(pendingEffects);
+        pendingEffects.clear();
+      } else {
+        if (postIndex >= postBatch.length) {
+          postBatch = Array.from(pendingPostEffects);
+          pendingPostEffects.clear();
+          postIndex = 0;
+        }
+        batchToRun = [postBatch[postIndex++]];
+      }
       for (const eff of batchToRun) {
         const prevCount = runCounts.get(eff) ?? 0;
         const tracing = prevCount >= CYCLE_TRACE_THRESHOLD;
@@ -404,13 +421,19 @@ class ComputedNode<T> implements ReadonlySignal<T>, SourceNode, ObserverNode {
 class EffectNode implements ObserverNode {
   private readonly fn: () => void;
   private readonly onError?: (err: unknown) => boolean;
+  readonly post: boolean;
   private disposed = false;
   state: NodeState = "dirty";
   readonly sources = new Map<SourceNode, number>();
 
-  constructor(fn: () => void, onError?: (err: unknown) => boolean) {
+  constructor(
+    fn: () => void,
+    onError?: (err: unknown) => boolean,
+    post = false,
+  ) {
     this.fn = fn;
     this.onError = onError;
+    this.post = post;
   }
 
   describe(): string {
@@ -428,7 +451,7 @@ class EffectNode implements ObserverNode {
       return;
     }
     this.state = nextState;
-    pendingEffects.add(this);
+    (this.post ? pendingPostEffects : pendingEffects).add(this);
   }
 
   shouldRun(): boolean {
@@ -517,7 +540,7 @@ class EffectNode implements ObserverNode {
     }
     this.disposed = true;
     this.state = "clean";
-    pendingEffects.delete(this);
+    (this.post ? pendingPostEffects : pendingEffects).delete(this);
     for (const source of this.sources.keys()) {
       source.removeObserver(this);
     }
@@ -540,8 +563,9 @@ export function computed<T>(fn: () => T): ReadonlySignal<T> {
 export function effect(
   fn: () => void,
   onError?: (err: unknown) => boolean,
+  options?: { post?: boolean },
 ): () => void {
-  const node = new EffectNode(fn, onError);
+  const node = new EffectNode(fn, onError, options?.post === true);
   try {
     node.run();
   } catch (err) {

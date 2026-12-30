@@ -1,6 +1,7 @@
 import { Check, Folder, Pencil, Plus, Trash2 } from 'lucide';
 import {
   For,
+  computed,
   read,
   signal,
   type ChildValue,
@@ -41,12 +42,12 @@ export function CollectionList(
   ctx: Context,
 ) {
   const isMobile = useIsMobile(ctx);
+  const isEmpty = computed(() => read(collections).length === 0);
   return (
     <>
       <div style={{ overflowY: 'auto', flex: 1, padding: '8px 0 4px' }}>
         {() => {
-          const list = read(collections);
-          if (list.length === 0) {
+          if (isEmpty.get()) {
             return (
               <p
                 style={{
@@ -162,7 +163,9 @@ function CollectionRow(
           isMobile={isMobile}
           armed={confirming}
         >
-          {() => (confirming.get() ? <Icon icon={Check} size={11} /> : <Icon icon={Trash2} size={11} />)}
+          {() =>
+            confirming.get() ? <Icon icon={Check} size={11} /> : <Icon icon={Trash2} size={11} />
+          }
         </RowBtn>
       </div>
     </div>
@@ -339,9 +342,7 @@ export function CollectionEditor(
         </For>
 
         <button
-          onClick={() =>
-            rules.update((rs) => [...rs, { key: nextKey++, rule: { ...EMPTY_RULE } }])
-          }
+          onClick={() => rules.update((rs) => [...rs, { key: nextKey++, rule: { ...EMPTY_RULE } }])}
           style={{
             display: 'flex',
             alignItems: 'center',

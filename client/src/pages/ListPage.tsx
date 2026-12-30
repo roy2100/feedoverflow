@@ -1,4 +1,4 @@
-import type { Context } from 'underreact';
+import { computed, type Context } from 'underreact';
 
 import { useAudio } from '../AudioContext';
 import ArchivedBanner from '../components/ArchivedBanner';
@@ -14,6 +14,18 @@ interface ListPageProps {
 
 export default function ListPage({ onNavigate }: ListPageProps, ctx: Context) {
   const { currentEpisode, isPlaying, isBuffering, onPlay } = useAudio(ctx);
+  const topSlotMode = computed(() => {
+    const view = store.selectedView.get();
+    return view.type === 'trend'
+      ? 'trend'
+      : view.type === 'feed' && view.feed?.archived
+        ? 'archived'
+        : 'none';
+  });
+  const archivedFeedId = computed(() => {
+    const view = store.selectedView.get();
+    return view.type === 'feed' && view.feed?.archived ? view.feed.id : undefined;
+  });
 
   const handleSelectArticle = (article: Article) => {
     store.selectArticle(article);
@@ -44,11 +56,13 @@ export default function ListPage({ onNavigate }: ListPageProps, ctx: Context) {
       searchTab={() => searchTabOf(store.selectedView.get())}
       onSetSearchTab={store.setSearchTab}
       topSlot={() => {
-        const view = store.selectedView.get();
-        if (view.type === 'trend') return <TrendChart />;
-        if (view.type === 'feed' && view.feed?.archived) {
-          const feedId = view.feed.id;
-          return <ArchivedBanner onUnarchive={() => store.updateFeed(feedId, { archived: false })} />;
+        const mode = topSlotMode.get();
+        if (mode === 'trend') return <TrendChart />;
+        const feedId = archivedFeedId.get();
+        if (mode === 'archived' && feedId) {
+          return (
+            <ArchivedBanner onUnarchive={() => store.updateFeed(feedId, { archived: false })} />
+          );
         }
         return null;
       }}

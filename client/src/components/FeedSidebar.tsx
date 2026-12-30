@@ -38,7 +38,14 @@ function FeedIcon({ url }: { url: MaybeReactive<string> }, _ctx: Context) {
       {() => {
         const domain = faviconDomain(read(url));
         if (failed.get() || !domain) {
-          return <Icon icon={Rss} size={15} strokeWidth={1.75} style={{ color: 'var(--text-tertiary)' }} />;
+          return (
+            <Icon
+              icon={Rss}
+              size={15}
+              strokeWidth={1.75}
+              style={{ color: 'var(--text-tertiary)' }}
+            />
+          );
         }
         return (
           <img
@@ -157,6 +164,9 @@ export default function FeedSidebar(
 
   const activeFeeds = computed(() => read(feeds).filter((f) => !f.archived));
   const archivedFeeds = computed(() => read(feeds).filter((f) => f.archived));
+  const hasCollections = computed(() => read(collections).length > 0);
+  const hasActiveFeeds = computed(() => activeFeeds.get().length > 0);
+  const hasArchivedFeeds = computed(() => archivedFeeds.get().length > 0);
   const archivedOpen = signal(false);
 
   ctx.watch(
@@ -272,8 +282,7 @@ export default function FeedSidebar(
             enterKeyHint="search"
             style={() => {
               const mobile = Boolean(read(isMobile));
-              const padRight =
-                20 + (scopeToggle.get() ? 20 : 0) + (query.get() ? 20 : 0);
+              const padRight = 20 + (scopeToggle.get() ? 20 : 0) + (query.get() ? 20 : 0);
               return {
                 width: '100%',
                 padding: mobile ? '10px 28px 10px 32px' : `6px ${padRight}px 6px 30px`,
@@ -403,7 +412,7 @@ export default function FeedSidebar(
         />
 
         {() =>
-          read(collections).length > 0 ? (
+          hasCollections.get() ? (
             <SectionLabel style={{ marginTop: '20px' }}>
               {() => `合集 (${read(collections).length})`}
             </SectionLabel>
@@ -426,7 +435,7 @@ export default function FeedSidebar(
         </For>
 
         {() =>
-          activeFeeds.get().length > 0 ? (
+          hasActiveFeeds.get() ? (
             <SectionLabel style={{ marginTop: '20px' }}>
               {() => `订阅源 (${activeFeeds.get().length})`}
             </SectionLabel>
@@ -447,7 +456,7 @@ export default function FeedSidebar(
         </For>
 
         {() =>
-          archivedFeeds.get().length > 0 ? (
+          hasArchivedFeeds.get() ? (
             <>
               <button
                 type="button"

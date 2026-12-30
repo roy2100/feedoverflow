@@ -1,4 +1,4 @@
-import { read, type Context, type MaybeReactive } from 'underreact';
+import { read, shallowEqual, type Context, type MaybeReactive } from 'underreact';
 
 // Artwork for the OS media controls. Without an explicit list the lock screen
 // falls back to the PWA icon on iOS and to nothing at all on some Android
@@ -68,7 +68,7 @@ export function useMediaSession(
         /* unsupported metadata fields */
       }
     },
-    { immediate: true },
+    { immediate: true, equals: shallowEqual },
   );
 
   ctx.watch(
@@ -77,7 +77,7 @@ export function useMediaSession(
       if (!ms) return;
       ms.playbackState = playing ? 'playing' : 'paused';
     },
-    { immediate: true },
+    { immediate: true, equals: shallowEqual },
   );
 
   // Feeds the scrubber. Skipped while the duration is unknown (streaming
@@ -98,7 +98,7 @@ export function useMediaSession(
         /* UA rejected position state (e.g. transient boundary mismatch) */
       }
     },
-    { immediate: true },
+    { immediate: true, equals: shallowEqual },
   );
 
   ctx.watch(

@@ -228,6 +228,10 @@ interface ImportResult {
 
 function OpmlTab({ onImport, onDone }: OpmlTabProps, _ctx: Context) {
   const phase = signal<'idle' | 'importing' | 'done' | 'error'>('idle');
+  const phaseView = computed(() => {
+    const value = phase.get();
+    return value === 'idle' || value === 'importing' ? 'input' : value;
+  });
   const dragOver = signal(false);
   const result = signal<ImportResult | null>(null);
   const errMsg = signal('');
@@ -264,8 +268,8 @@ function OpmlTab({ onImport, onDone }: OpmlTabProps, _ctx: Context) {
   return (
     <div style={{ padding: '20px 20px 20px' }}>
       {() => {
-        const curPhase = phase.get();
-        if (curPhase === 'idle' || curPhase === 'importing') {
+        const curPhase = phaseView.get();
+        if (curPhase === 'input') {
           return (
             <>
               <div
@@ -287,80 +291,82 @@ function OpmlTab({ onImport, onDone }: OpmlTabProps, _ctx: Context) {
                   marginBottom: '16px',
                 })}
               >
-                {curPhase === 'importing' ? (
-                  <>
-                    <span
-                      style={{
-                        width: '28px',
-                        height: '28px',
-                        border: '2px solid var(--border)',
-                        borderTopColor: 'var(--accent)',
-                        borderRadius: '50%',
-                        display: 'inline-block',
-                        animation: 'spin 0.8s linear infinite',
-                        marginBottom: '10px',
-                      }}
-                    />
-                    <p
-                      style={{
-                        fontSize: 'var(--text-md)',
-                        color: 'var(--text-secondary)',
-                        margin: 0,
-                      }}
-                    >
-                      解析中…
-                    </p>
-                  </>
-                ) : (
-                  <>
-                    <Icon
-                      icon={Upload}
-                      size={28}
-                      style={() => ({
-                        color: dragOver.get() ? 'var(--accent)' : 'var(--text-tertiary)',
-                        marginBottom: '10px',
-                      })}
-                    />
-                    <p
-                      style={{
-                        fontSize: 'var(--text-md)',
-                        color: 'var(--text-primary)',
-                        margin: '0 0 4px',
-                        fontWeight: 'var(--weight-medium)',
-                      }}
-                    >
-                      拖拽 OPML 文件至此
-                    </p>
-                    <p
-                      style={{
-                        fontSize: 'var(--text-sm)',
-                        color: 'var(--text-tertiary)',
-                        margin: '0 0 14px',
-                      }}
-                    >
-                      支持 .opml 和 .xml 格式
-                    </p>
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        inputEl?.click();
-                      }}
-                      style={{
-                        fontSize: 'var(--text-md)',
-                        color: 'var(--accent)',
-                        padding: '6px 14px',
-                        border: '1px solid var(--accent)',
-                        borderRadius: 'var(--radius-sm)',
-                        cursor: 'pointer',
-                        background: 'none',
-                        fontWeight: 'var(--weight-medium)',
-                      }}
-                    >
-                      选择文件
-                    </button>
-                  </>
-                )}
+                {() =>
+                  phase.get() === 'importing' ? (
+                    <>
+                      <span
+                        style={{
+                          width: '28px',
+                          height: '28px',
+                          border: '2px solid var(--border)',
+                          borderTopColor: 'var(--accent)',
+                          borderRadius: '50%',
+                          display: 'inline-block',
+                          animation: 'spin 0.8s linear infinite',
+                          marginBottom: '10px',
+                        }}
+                      />
+                      <p
+                        style={{
+                          fontSize: 'var(--text-md)',
+                          color: 'var(--text-secondary)',
+                          margin: 0,
+                        }}
+                      >
+                        解析中…
+                      </p>
+                    </>
+                  ) : (
+                    <>
+                      <Icon
+                        icon={Upload}
+                        size={28}
+                        style={() => ({
+                          color: dragOver.get() ? 'var(--accent)' : 'var(--text-tertiary)',
+                          marginBottom: '10px',
+                        })}
+                      />
+                      <p
+                        style={{
+                          fontSize: 'var(--text-md)',
+                          color: 'var(--text-primary)',
+                          margin: '0 0 4px',
+                          fontWeight: 'var(--weight-medium)',
+                        }}
+                      >
+                        拖拽 OPML 文件至此
+                      </p>
+                      <p
+                        style={{
+                          fontSize: 'var(--text-sm)',
+                          color: 'var(--text-tertiary)',
+                          margin: '0 0 14px',
+                        }}
+                      >
+                        支持 .opml 和 .xml 格式
+                      </p>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          inputEl?.click();
+                        }}
+                        style={{
+                          fontSize: 'var(--text-md)',
+                          color: 'var(--accent)',
+                          padding: '6px 14px',
+                          border: '1px solid var(--accent)',
+                          borderRadius: 'var(--radius-sm)',
+                          cursor: 'pointer',
+                          background: 'none',
+                          fontWeight: 'var(--weight-medium)',
+                        }}
+                      >
+                        选择文件
+                      </button>
+                    </>
+                  )
+                }
               </div>
               <input
                 ref={(el) => (inputEl = el as HTMLInputElement | null)}
@@ -427,7 +433,9 @@ function OpmlTab({ onImport, onDone }: OpmlTabProps, _ctx: Context) {
                   跳过 {res.skipped} 个重复项
                 </p>
               )}
-              <div style={{ display: 'flex', gap: '8px', justifyContent: 'center', marginTop: '20px' }}>
+              <div
+                style={{ display: 'flex', gap: '8px', justifyContent: 'center', marginTop: '20px' }}
+              >
                 <GhostBtn
                   onClick={() => {
                     phase.set('idle');

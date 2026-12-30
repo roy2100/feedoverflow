@@ -11,6 +11,8 @@
     "**/dev-dist/**",
     "**/node_modules/**",
     "**/coverage/**",
+    "**/vendor/**",
+    "**/scripts/check-underreact.ts",
     "**/*.min.js",
     "server-go/**",
     "docs/**",
